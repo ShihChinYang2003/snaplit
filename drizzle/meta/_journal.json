@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1789243033896,
+      "tag": "0000_crazy_warlock",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1794929741397,
+      "tag": "0001_wandering_annihilus",
+      "breakpoints": true
+    }
+  ]
+}
