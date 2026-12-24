@@ -93,3 +93,30 @@ assert.equal(Object.values(allocations.breakdowns).reduce((a,d)=>a+d.tip,0),100)
 assert.equal(calculateAllocations(built.items,[{id:'one',selections:built.items.map(i=>i.id)}]).breakdowns.one.tax,0);
 assert.deepEqual(calculateAllocations([{id:'left',name:'Unclaimed',detail:'',beforeTax:100,afterTax:100}],[{id:'one',selections:[]}]).unclaimed,['left']);
 console.log('PASS: participant itemized shares, exact rounded tax and fees, TWD without tax, unclaimed items');
+
+// Real reported receipt failure: a cash-payment footer must not erase a real tax.
+const ccCase=parseReceipt('USD\nMeal 99.73\nFried ice cream 8.00\nSUBTOTAL 107.73\nCC fee 3.58\nTAX 11.74\nTOTAL $123.05\nPay in Cash Total 119.47\n(DISCOUNTS excluded - TAX included)');
+assert.equal(ccCase.tax,'11.74');
+assert.equal(ccCase.includedTax,false);
+assert.equal(ccCase.service,'3.58');
+assert.equal(ccCase.total,'123.05');
+assert.equal(buildReceipt(ccCase).total,12305);
+assert.equal(buildReceipt(ccCase).inferredTip,0);
+assert.deepEqual(buildReceipt(ccCase).warnings,[]);
+assert.ok(ccCase.notes.some(n=>n.includes('alternative cash total')));
+const cashFirst=parseReceipt('Meal 107.73\nSUBTOTAL 107.73\nPay in Cash Total 119.47\nCC fee 3.58\nTAX 11.74\nTOTAL 123.05\nTAX included');
+assert.equal(cashFirst.total,'123.05');assert.equal(cashFirst.tax,'11.74');assert.equal(cashFirst.includedTax,false);
+const includedCase=parseReceipt('JPY\nRamen 800\nTax included 80\nTotal 800');
+assert.equal(includedCase.tax,'80');
+assert.equal(includedCase.includedTax,true);
+assert.equal(buildReceipt(includedCase).tax,0);
+assert.equal(buildReceipt(includedCase).total,800);
+const includedSummary=parseReceipt('Lunch 11.00\nSubtotal 11.00\nTax 1.00\nTotal 11.00');
+assert.equal(includedSummary.tax,'1.00');assert.equal(includedSummary.includedTax,true);
+assert.equal(buildReceipt(includedSummary).total,1100);
+const taxAfterTotal=parseReceipt('Lunch 10.00\nSubtotal 10.00\nTotal 11.00\nTax 1.00');
+assert.equal(taxAfterTotal.tax,'1.00');assert.equal(taxAfterTotal.includedTax,false);
+assert.equal(buildReceipt(taxAfterTotal).total,1100);
+const noTax=parseReceipt('TWD\n茶 30\n總計 30');
+assert.equal(noTax.tax,'');assert.equal(buildReceipt(noTax).total,30);
+console.log('PASS: tax-included footer reconciliation, alternate cash total, printed inclusive tax, tax after total, tax optional');

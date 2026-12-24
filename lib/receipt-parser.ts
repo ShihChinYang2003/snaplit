@@ -40,7 +40,7 @@ function amountsOf(line:string,currency:Currency):Amount[]{
 }
 function classify(label:string):Field|"ignore"|"included"|null{
  const low=label.toLowerCase().replace(/\b(?:ta[%kx]|t[a4]x)\b/g,"tax").replace(/\bta%/g,"tax");
- if(/\b(?:tax included|included tax|incl\.? tax|inclusive tax|tax inclusive)\b|內含稅|含稅/.test(low))return "included";
+ if(/\b(?:(?:tax|vat|gst|hst)\s+(?:included|inclusive)|(?:included|incl\.?|inclusive)\s+(?:tax|vat|gst|hst))\b|內含稅|含稅/.test(low))return "included";
  if(/\b(?:suggest(?:ed|ions?)?|recommend(?:ed|ation)?|tip guide|tip options|total (?:coupons?|savings?|items?|number|discounts?|points)|items? total|(?:you|total) saved|potential savings|regular price|change(?: due)?|cash back|cash tender|discounts? applied|payment method)\b/.test(low))return "ignore";
  if(/\b(?:sub\s*[- ]?\s*total|ubtotal|net sales|net amount)\b|小計/.test(low))return "subtotal";
  if(/\b(?:total paid|amount paid|cash paid|paid amount|payment amount|charge total)\b|實付/.test(low))return "paid";
@@ -76,7 +76,9 @@ function normalizeRows(raw:string,currency:Currency,draft:Draft){
 export function parseReceipt(raw:string, override?:Currency):Draft{
  const currency=override??inferCurrency(raw),draft=blankDraft(currency);
  let lastName="",seenSummary=false,seenTotal=false,suggestedTips=false,lastItem:DraftLine|undefined;
- let taxParts:number[]=[],taxTotal:number|null=null,discount=0,lineDiscount=0,discountTotal:number|null=null;
+ let taxParts:number[]=[],postTotalTaxParts:number[]=[],includedTaxAmounts:number[]=[],taxTotal:number|null=null,discount=0,lineDiscount=0,discountTotal:number|null=null;
+ let includedWording=false;
+ const cashTotals:number[]=[];
  let itemSection=false;
  const totals:{value:number;rank:number}[]=[];
  const lines=normalizeRows(raw,currency,draft);
@@ -92,7 +94,13 @@ export function parseReceipt(raw:string, override?:Currency):Draft{
   let m=money.at(-1);
   let label=m?clean(line.slice(0,m.index)).replace(/^[^\p{L}\p{N}]+/u,""):line;
   let field=classify(label);
-  if(field==="included"){draft.includedTax=true;continue;}
+  if(field==="included"){
+   includedWording=true;
+   // A printed "Tax included 1.00" is informational, not a reason to erase an
+   // independently recognized tax. Footer text may describe an alternative tender.
+   if(m&&!suggestedTips&&!/cash|discount|total|payment|card/i.test(label))includedTaxAmounts.push(m.value);
+   continue;
+  }
   if(!m){
    // A label followed by an amount-only line occurs on narrow/column receipts.
    const next=lines[index+1]??"",nextMoney=amountsOf(next,currency);
@@ -117,7 +125,7 @@ export function parseReceipt(raw:string, override?:Currency):Draft{
    if(!draft.subtotal&&!seenTotal)set("subtotal",amount);seenSummary=true;lastName="";continue;
   }
   if(field==="tax"){
-   if(!suggestedTips){if(/\btotal\s+tax\b|\btax\s+total\b/i.test(label))taxTotal=amount;else if(!seenTotal)taxParts.push(amount);}continue;
+   if(!suggestedTips){if(/\btotal\s+tax\b|\btax\s+total\b/i.test(label))taxTotal=amount;else if(!seenTotal)taxParts.push(amount);else postTotalTaxParts.push(amount);}continue;
   }
   if(field==="service"){if(!suggestedTips&&!seenTotal)add("service",amount);continue;}
   if(field==="tip"){if(!suggestedTips)add("tip",amount);continue;}
@@ -131,6 +139,8 @@ export function parseReceipt(raw:string, override?:Currency):Draft{
   if(field==="total"){
    if(!/\b(?:balance|total)\s+(?:savings|coupons|items|number|discount|points|tax)\b/i.test(label)&&!(/\bbalance\b/i.test(label)&&amount===0)){
     // Explicit printed Total outranks a balance, which outranks a card/transaction fallback.
+    const alternateCash=/\b(?:pay(?:ing)?\s+in\s+cash|cash\s+(?:payment\s+)?total|total\s+(?:if\s+paying\s+|in\s+)?cash|cash\s+price)\b/i.test(label);
+    if(alternateCash){cashTotals.push(amount);pushTotal(amount,2);seenSummary=true;lastName="";continue;}
     const rank=/\b(?:grand total|total due|total sales|total amt|total amount|amount due)\b/i.test(label)?4:/\bbalance\b/i.test(label)?3:paymentLine.test(label)?1:4;
     pushTotal(amount,rank);seenSummary=true;seenTotal=true;lastName="";
    }
@@ -176,19 +186,44 @@ export function parseReceipt(raw:string, override?:Currency):Draft{
   if(draft.items.length<97){lastItem={id:"scan-"+draft.items.length,name,amount:unitsText(amount,currency),taxable:true,detail:""};draft.items.push(lastItem);itemSection=true;}
   lastName="";
  }
- if(taxTotal!==null)set("tax",taxTotal);else if(taxParts.length)set("tax",taxParts.reduce((a,b)=>a+b,0));
- if(draft.includedTax)draft.tax="";
+ if(taxTotal!==null)set("tax",taxTotal);
+ else if(taxParts.length)set("tax",taxParts.reduce((a,b)=>a+b,0));
+ else if(postTotalTaxParts.length)set("tax",postTotalTaxParts.reduce((a,b)=>a+b,0));
+ else if(includedTaxAmounts.length)set("tax",includedTaxAmounts.reduce((a,b)=>a+b,0));
  if(totals.length){
   const highest=Math.max(...totals.map(t=>t.rank)), candidates=totals.filter(t=>t.rank===highest);
   const counts=new Map<number,number>();for(const t of totals)counts.set(t.value,(counts.get(t.value)??0)+1);
   const chosen=[...candidates].sort((a,b)=>(counts.get(b.value)??0)-(counts.get(a.value)??0))[0];
   set("total",chosen.value);
   if(new Set(candidates.map(t=>t.value)).size>1)draft.notes.push("Multiple printed totals detected. Confirm which total belongs to this receipt.");
+  if(cashTotals.some(v=>v!==chosen.value))draft.notes.push("An alternative cash total is printed. Confirm the total and fees for your payment method.");
  }
  const gross=draft.items.reduce((s,i)=>s+(toUnits(i.amount,currency)??0),0),sub=toUnits(draft.subtotal,currency);
  // Discard informational savings if the displayed item prices already match the printed subtotal.
  const discounts=discountTotal??(discount+lineDiscount);
  if(discounts>0&&sub!==gross&&sub!==gross+(toUnits(draft.service,currency)??0))set("discount",discounts);
+ // Reconcile the inclusion flag against independently printed amounts before
+ // applying tax. Never invent an amount or clear recognized tax, even when it
+ // is already included in the prices. Compare exact minor units.
+ const observedTax=toUnits(draft.tax,currency),expected=toUnits(draft.total,currency);
+ const service=toUnits(draft.service,currency)??0,tip=toUnits(draft.tip,currency)??0,disc=toUnits(draft.discount,currency)??0;
+ const net=gross-Math.min(disc,gross);
+ const bases=new Set<number>();
+ if(sub!==null){
+  // Subtotals can be net or before a separately printed discount.
+  bases.add(sub+service+tip);
+  if(disc&&sub===gross)bases.add(sub-disc+service+tip);
+  // Some receipts include the service charge in the printed subtotal.
+  if(service&&gross>0&&(sub===gross+service||sub===net+service))bases.add(sub+tip-(disc&&sub===gross+service?disc:0));
+ }
+ if(draft.items.length&& (sub===null||[gross,net,gross+service,net+service].includes(sub)))bases.add(net+service+tip);
+ const extraMatches=observedTax!==null&&observedTax>0&&expected!==null&&[...bases].some(v=>v+observedTax===expected);
+ const includedMatches=observedTax!==null&&observedTax>0&&expected!==null&&bases.has(expected);
+ draft.includedTax=includedWording;
+ if(extraMatches&&!includedMatches)draft.includedTax=false;
+ else if(includedMatches&&!extraMatches)draft.includedTax=true;
+ if(includedWording&&observedTax!==null&&observedTax>0&&!extraMatches&&!includedMatches)draft.notes.push("Tax inclusion is unclear. Check whether the printed tax is already included in the prices.");
+
  if(!draft.items.length)draft.notes.push("No items detected. Enter items manually or rescan.");
  if(!draft.total)draft.notes.push("Receipt total not detected. Check all items.");
  return draft;

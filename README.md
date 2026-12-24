@@ -1,11 +1,11 @@
 # Snaplit — Snap it. Split it.
 
-A privacy-conscious web app for scanning and splitting receipts. It offers local OCR or optional Smart Scan, calculates money in integer minor units, and supports both single-device and multi-phone shared bills. Install the PWA from your mobile browser. No ChatGPT account, AI API key, or paid inference server is required.
+A privacy-conscious web app for scanning and splitting receipts. It defaults to Cloudflare Smart Scan with optional local OCR, calculates money in integer minor units, and supports both single-device and multi-phone shared bills. Install the PWA from your mobile browser. No ChatGPT account, AI API key, or paid inference server is required.
 
 ## Architecture
 
 - React / TypeScript / Vinext on Cloudflare Workers
-- Tesseract.js 7 + WebAssembly with English OCR assets bundled in `public/ocr`; Local Scan does not submit photos to a server. Smart Scan optionally sends a resized receipt image to Cloudflare Workers AI (Gemma 4 26B A4B) for transcription only. The photo and transcription are not stored by the app server. The free-plan inference quota is shared across users; if it runs out, Local Scan and manual entry remain available.
+- Tesseract.js 7 + WebAssembly with English OCR assets bundled in `public/ocr`; Local Scan does not submit photos to a server. Smart Scan, the primary scan option, sends a resized receipt image to Cloudflare Workers AI (Gemma 4 26B A4B) for transcription only. The photo and transcription are not stored by the app server. The free-plan inference quota is shared across users; if it runs out, Local Scan and manual entry remain available.
 - Deterministic parsing and calculation, editable review, tax and discount allocation, equal participant shares for gratuity and tips.
 - Same-origin shared-split API and Cloudflare D1. No external identity service. Shared rooms store reviewed line items and participant names/choices; room links are intended for trusted participants. Name-only recovery is convenient but does not authenticate identity, so anyone with the link and a participant name can access that participant's selections. Do not share room links publicly.
 
