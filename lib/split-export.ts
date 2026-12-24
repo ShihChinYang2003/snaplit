@@ -10,3 +10,10 @@ export function formatSplitText(items: ReceiptItem[], people: {name:string; amou
  lines.push("Total: "+money.format(summary.total));
  return lines.join("\n");
 }
+
+/** Include only the selected participant and their already-calculated share. */
+export function formatPaymentReminder(items: ReceiptItem[], person: {name:string; amount:number}): string {
+ const currency=currencyOf(items), money=moneyFor(currency);
+ const name=person.name.replace(/[\r\n\u2028\u2029]+/g," ").trim();
+ return "Hi "+name+"! Your share of our bill is "+currency+" "+money.format(person.amount)+". Please send it when you get a chance. Thanks!\n\n— Snaplit";
+}

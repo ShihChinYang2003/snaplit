@@ -47,3 +47,25 @@ const resultText=formatSplitText(sample,[{name:'A',amount:1300},{name:'B',amount
 assert.equal(resultText,'Snaplit — Split result (USD)\nA: $13.00\nB: $26.00\n\nItems: $30.00\nTax: $3.00\nService charge: $6.00\nTotal: $39.00');
 assert.ok(formatSplitText(built.items,[{name:'A',amount:170}]).includes('NT$170'));
 console.log('PASS: smart transcription extraction, truncated response rejection, plaintext settlement export');
+
+const {formatPaymentReminder}=load('lib/split-export.ts');
+const reminder=formatPaymentReminder(sample,{name:'Alex',amount:2500});
+assert.equal(reminder,'Hi Alex! Your share of our bill is USD $25.00. Please send it when you get a chance. Thanks!\n\n— Snaplit');
+assert.ok(!reminder.includes('$39.00')&&!reminder.includes('You:'));
+assert.ok(formatPaymentReminder(built.items,{name:'小林',amount:170}).includes('TWD NT$170'));
+assert.ok(formatPaymentReminder(sample,{name:'A\nB',amount:1}).includes('Hi A B!'));
+const {shareText}=load('lib/share-text.ts');
+let sharedData, clipboardData;
+const clipboard={writeText:async text=>{clipboardData=text;}};
+assert.equal(await shareText({share:async data=>{sharedData=data;},clipboard},reminder),'shared');
+assert.deepEqual(sharedData,{text:reminder});
+assert.equal(clipboardData,undefined);
+assert.equal(await shareText({share:async()=>{throw new DOMException('Cancelled','AbortError');},clipboard},reminder),'cancelled');
+assert.equal(clipboardData,undefined);
+assert.equal(await shareText({clipboard},reminder),'copied');
+assert.equal(clipboardData,reminder);
+assert.equal(await shareText({share:async()=>{throw Error('No share target');},clipboard},resultText),'copied');
+assert.equal(clipboardData,resultText);
+assert.equal(await shareText({},reminder),'manual');
+assert.equal(await shareText({share:async()=>{throw Error('Must not open share');},clipboard},reminder,false),'copied');
+console.log('PASS: individual payment reminders, native share, cancellation, clipboard and manual fallback');
