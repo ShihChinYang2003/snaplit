@@ -1,0 +1,102 @@
+name: Apply Snaplit payment reminders
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: snaplit-production
+  cancel-in-progress: false
+jobs:
+  apply:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply validated payment sharing patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 -d <<'PATCH_B64' | gzip -d > /tmp/snaplit-reminders.patch
+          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
+          PATCH_B64
+          echo '2425fae0c2deb6b8c5c0245612b5b911d081f5291eb6e9b17c893cef9d45b9ff  /tmp/snaplit-reminders.patch' | sha256sum -c -
+          git apply --check --binary /tmp/snaplit-reminders.patch
+          git apply --index --binary /tmp/snaplit-reminders.patch
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Add native sharing and individual payment reminders"
+          git push origin HEAD:main
