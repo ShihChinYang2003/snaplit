@@ -12,7 +12,7 @@ import {Brand,Splash} from "@/components/brand";
 import BillSummary from "@/components/bill-summary";
 import CopyResult, { ParticipantResult } from "@/components/copy-result";
 import { formatSplitText } from "@/lib/split-export";
-import { currencyOf, moneyFor, type ReceiptItem } from "@/lib/receipt";
+import { calculateAllocations, currencyOf, moneyFor, type ReceiptItem } from "@/lib/receipt";
 
 const initialPeople = ["You"];
 const initialClaims: Record<string, string[]> = {};
@@ -21,14 +21,6 @@ const recentKey = "snaplit-recent-rooms";
 function readSaved(){try{const v=localStorage.getItem(localStorageKey);if(v){const d=JSON.parse(v);if(Array.isArray(d.items)&&d.items.length)return d;}}catch{}return null;}
 
 const displayName = (name: string) => name === "\u4f60" ? "You" : name;
-
-function splitAmount(total: number, people: string[]) {
-  const result: Record<string, number> = {};
-  if (!people.length) return result;
-  const base = Math.floor(total / people.length), remainder = total - base * people.length;
-  people.forEach((person, index) => { result[person] = base + (index < remainder ? 1 : 0); });
-  return result;
-}
 
 function LocalSplit({ initialItems, resume, onShare, onHome, onSettle }: { initialItems:ReceiptItem[];resume:boolean;onShare: (items: ReceiptItem[]) => void;onHome:()=>void;onSettle:()=>void }) {
   const [items, setItems] = useState(initialItems);
@@ -53,11 +45,7 @@ function LocalSplit({ initialItems, resume, onShare, onHome, onSettle }: { initi
     if (hydrated) try{window.localStorage.setItem(localStorageKey, JSON.stringify({ items, people, activePerson, claims, done }));}catch{}
   }, [items, people, activePerson, claims, done, hydrated]);
 
-  const totals = useMemo(() => {
-    const next = Object.fromEntries(people.map((person) => [person, 0]));
-    items.forEach((item) => Object.entries(splitAmount(item.afterTax, item.splitEvenly ? people : people.filter(p=>(claims[item.id]??[]).includes(p)))).forEach(([person, amount]) => { if (person in next) next[person] += amount; }));
-    return next;
-  }, [people, claims, items]);
+  const {totals,breakdowns} = useMemo(()=>calculateAllocations(items,people.map(id=>({id,selections:items.filter(item=>(claims[item.id]??[]).includes(id)).map(item=>item.id)}))),[people,claims,items]);
   const allDone = people.length > 0 && people.every((person) => done.includes(person));
   const unclaimed = items.filter((item) => !item.splitEvenly && !(claims[item.id] ?? []).length);
   const beforeTaxTotal = items.reduce((sum, item) => sum + item.beforeTax, 0);
@@ -136,7 +124,7 @@ function LocalSplit({ initialItems, resume, onShare, onHome, onSettle }: { initi
         <aside className="sticky top-5 rounded-[24px] bg-[#263d34] p-5 text-white shadow-[0_18px_48px_rgba(38,61,52,.12)]">
           <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-bold">Who owes what</h2></div>
           {!allDone ? <div className="py-10 text-center"><div className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-white/10"><Users className="size-6 text-[#b9d8bc]" /></div><p className="font-semibold">Waiting for everyone</p><p className="mt-2 text-sm leading-6 text-white/60">{people.length - done.length} still to finish. Amounts appear when everyone is done.</p></div> : <div className="mt-5 space-y-3">
-            {people.map((person) => <ParticipantResult key={person} items={items} name={displayName(person)} amount={totals[person]} remind={unclaimed.length === 0}/>)}
+            {people.map((person) => <ParticipantResult key={person} items={items} name={displayName(person)} amount={totals[person]} breakdown={breakdowns[person]} remind={unclaimed.length === 0}/>)}
             {unclaimed.length > 0 && <div className="rounded-2xl bg-[#ffca66]/15 px-4 py-3 text-sm text-[#ffd58a]">{unclaimed.length} item(s) still unselected, totaling {money.format(receiptTotal - assignedTotal)}.</div>}
           </div>}
           <BillSummary items={items} dark/>

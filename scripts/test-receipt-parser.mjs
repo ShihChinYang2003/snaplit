@@ -69,3 +69,27 @@ assert.equal(clipboardData,resultText);
 assert.equal(await shareText({},reminder),'manual');
 assert.equal(await shareText({share:async()=>{throw Error('Must not open share');},clipboard},reminder,false),'copied');
 console.log('PASS: individual payment reminders, native share, cancellation, clipboard and manual fallback');
+
+// Expandable details must reconcile to the exact (already rounded) payable amounts.
+const {calculateAllocations}=load('lib/receipt.ts');
+const allocItems=[
+ {id:'shared',name:'Shared food',detail:'',beforeTax:1000,afterTax:1102},
+ {id:'solo',name:'Tea',detail:'',beforeTax:300,afterTax:330},
+ {id:'fee',name:'Gratuity',detail:'',beforeTax:0,afterTax:101,splitEvenly:true,chargeKind:'service'},
+ {id:'tip',name:'Tip',detail:'',beforeTax:0,afterTax:100,splitEvenly:true,chargeKind:'tip'}
+];
+const allocPeople=['a','b','c'].map((id,i)=>({id,name:id,selections:i===1?['shared','solo']:['shared'],done:true,revision:0}));
+const allocations=calculateAllocations(allocItems,allocPeople);
+assert.deepEqual(allocations.totals,calculateSplit(allocItems,allocPeople,3).totals);
+assert.deepEqual(allocations.totals,{a:436,b:764,c:433});
+for(const d of Object.values(allocations.breakdowns)){
+ assert.equal(d.items.reduce((a,i)=>a+i.amount,0),d.subtotal);
+ assert.equal(d.subtotal+d.tax+d.service+d.tip,d.total);
+}
+assert.deepEqual(allocations.breakdowns.b.items.map(i=>[i.name,i.amount,i.shareCount]),[['Shared food',333,3],['Tea',300,1]]);
+assert.equal(Object.values(allocations.breakdowns).reduce((a,d)=>a+d.tax,0),132);
+assert.equal(Object.values(allocations.breakdowns).reduce((a,d)=>a+d.service,0),101);
+assert.equal(Object.values(allocations.breakdowns).reduce((a,d)=>a+d.tip,0),100);
+assert.equal(calculateAllocations(built.items,[{id:'one',selections:built.items.map(i=>i.id)}]).breakdowns.one.tax,0);
+assert.deepEqual(calculateAllocations([{id:'left',name:'Unclaimed',detail:'',beforeTax:100,afterTax:100}],[{id:'one',selections:[]}]).unclaimed,['left']);
+console.log('PASS: participant itemized shares, exact rounded tax and fees, TWD without tax, unclaimed items');

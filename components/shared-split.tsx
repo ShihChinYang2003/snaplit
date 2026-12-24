@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Link2, Loader2, ReceiptText, RefreshCw, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { moneyFor, currencyOf, type SplitView, type ReceiptItem } from "@/lib/receipt";
+import { calculateAllocations, moneyFor, currencyOf, type SplitView, type ReceiptItem } from "@/lib/receipt";
 import ItemEditor from "@/components/item-editor";
 import {Brand} from "./brand";
 import BillSummary from "./bill-summary";
@@ -110,6 +110,7 @@ export default function SharedSplit({ initialItems, roomId, onRoom, onSettle, on
     onSettle();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
+  const breakdowns = useMemo(()=>state?calculateAllocations(state.items,state.people).breakdowns:{},[state?.items,state?.people]);
   const me = state?.people.find(person => person.id === state.meId);
   const total = state?.items.reduce((sum, item) => sum + item.afterTax, 0) ?? 0;
   const money=moneyFor(currencyOf(state?.items??draftItems));
@@ -177,7 +178,7 @@ export default function SharedSplit({ initialItems, roomId, onRoom, onSettle, on
           </section>
 
           <aside className="rounded-[24px] bg-[#263d34] p-5 text-white lg:sticky lg:top-5"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">Who owes what</h2></div>
-            <div aria-live="polite">{state.totals ? <div className="mt-5 space-y-3">{state.people.map(person => <ParticipantResult key={person.id} items={state.items} name={person.name} amount={state.totals![person.id]} disabled={busy||sync!=="synced"}/>)}<p className="mt-3 text-sm text-white/70">Any rounding difference is shared one cent at a time in join order.</p></div> : <div className="py-8"><Users className="mb-3 size-7 text-[#b9d8bc]" /><p className="font-semibold">{state.allDone ? "A few items still need someone" : "Waiting for everyone"}</p><p className="mt-2 text-sm leading-6 text-white/70">{state.people.length < state.expected ? (state.expected - state.people.length) + " more to join. " : ""}{state.allDone ? "Select the remaining items to update the amounts." : "Amounts appear after all " + state.expected + " people join, finish, and every item is assigned."}</p></div>}</div>
+            <div aria-live="polite">{state.totals ? <div className="mt-5 space-y-3">{state.people.map(person => <ParticipantResult key={person.id} items={state.items} name={person.name} amount={state.totals![person.id]} breakdown={breakdowns[person.id]} disabled={busy||sync!=="synced"}/>)}<p className="mt-3 text-sm text-white/70">Any rounding difference is shared one cent at a time in join order.</p></div> : <div className="py-8"><Users className="mb-3 size-7 text-[#b9d8bc]" /><p className="font-semibold">{state.allDone ? "A few items still need someone" : "Waiting for everyone"}</p><p className="mt-2 text-sm leading-6 text-white/70">{state.people.length < state.expected ? (state.expected - state.people.length) + " more to join. " : ""}{state.allDone ? "Select the remaining items to update the amounts." : "Amounts appear after all " + state.expected + " people join, finish, and every item is assigned."}</p></div>}</div>
             {state.unclaimed.length > 0 && <p className="mt-2 rounded-xl bg-amber-300/15 p-3 text-sm text-amber-100">{state.unclaimed.length} unselected item(s) · {money.format(state.items.filter(item => state.unclaimed.includes(item.id)).reduce((sum, item) => sum + item.afterTax, 0))}</p>}
             <BillSummary items={state.items} dark/>
             {state.totals && <CopyResult disabled={busy||sync!=="synced"} text={formatSplitText(state.items,state.people.map(person=>({name:person.name,amount:state.totals![person.id]})))} />}
