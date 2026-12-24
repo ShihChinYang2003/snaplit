@@ -1,11 +1,11 @@
 # Snaplit — Snap it. Split it.
 
-A privacy-conscious web app for scanning and splitting receipts. It runs OCR in the browser, calculates money in integer minor units, and supports both single-device and multi-phone shared bills. No ChatGPT account, AI API key, or paid inference server is required.
+A privacy-conscious web app for scanning and splitting receipts. It offers local OCR or optional Smart Scan, calculates money in integer minor units, and supports both single-device and multi-phone shared bills. Install the PWA from your mobile browser. No ChatGPT account, AI API key, or paid inference server is required.
 
 ## Architecture
 
 - React / TypeScript / Vinext on Cloudflare Workers
-- Tesseract.js 7 + WebAssembly with English OCR assets bundled in `public/ocr`; no receipt image is submitted to a server.
+- Tesseract.js 7 + WebAssembly with English OCR assets bundled in `public/ocr`; Local Scan does not submit photos to a server. Smart Scan optionally sends a resized receipt image to Cloudflare Workers AI (Gemma 4 26B A4B) for transcription only. The photo and transcription are not stored by the app server. The free-plan inference quota is shared across users; if it runs out, Local Scan and manual entry remain available.
 - Deterministic parsing and calculation, editable review, tax and discount allocation, equal participant shares for gratuity and tips.
 - Same-origin shared-split API and Cloudflare D1. No external identity service. Shared rooms store reviewed line items and participant names/choices; room links are intended for trusted participants. Name-only recovery is convenient but does not authenticate identity, so anyone with the link and a participant name can access that participant's selections. Do not share room links publicly.
 
@@ -44,12 +44,12 @@ The deploy script checks the database binding, applies tracked schema migrations
 
 In the Cloudflare dashboard create/connect a Worker named `snaplit` to the private or public GitHub repository. Select the `main` branch in Workers Builds, repository root, build command `pnpm build`, deploy command `pnpm deploy`. Set the build variable `SNAPLIT_D1_ID` and Node.js version 24; the build token must have Workers deploy and D1 migration permissions. Use the production deploy command only for the intended production branch; do not apply production migrations from preview branches.
 
-Users access the Cloudflare HTTPS URL on Safari, Chrome, and other browsers. The source repository can stay private.
+Users access the Cloudflare HTTPS URL on Safari, Chrome, and other browsers, or add Snaplit to the home screen as an installable web app. Final results can be copied as plain text. The source repository can stay private. The PWA is not a native App Store or Play Store release; it needs connectivity for shared rooms and Smart Scan.
 
 ## Data and limitations
 
-- Uploaded photos/recognition run on-device. Only reviewed item details and choices are stored in D1 when **Share together** is chosen.
-- Review OCR results before splitting; handwriting, low-quality photos, and non-English text may need manual correction. OCR currently bundles English recognition.
+- Local Scan runs on-device. Smart Scan sends the cropped/rotated JPEG to Cloudflare AI with explicit user selection. All monetary calculations remain deterministic. Only reviewed item details and choices are stored in D1 when **Share together** is chosen.
+- Review OCR results before splitting; handwriting, low-quality photos, and non-English text may need manual correction. Local OCR currently bundles English recognition; Smart Scan can transcribe multilingual text but requires review.
 - A new Cloudflare account/database and origin do **not** inherit prior shared rooms or browser local storage. Do not delete the old site until its existing room links are no longer needed.
-- This project is standalone; no OpenAI deployment service or ChatGPT login is required. No charge is intended to the user. Cloudflare request/storage limits apply to free-tier deployments; monitor usage.
+- This project is standalone; no OpenAI deployment service or ChatGPT login is required. Keep the Cloudflare account on Workers Free to avoid model overage charges. Cloudflare request/storage limits and the 10,000 Neurons/day Workers AI free allocation apply; monitor usage. The fixed OCR endpoint limits JPEG inputs to 2 MiB, rejects cross-site browser calls, and rate-limits by Cloudflare client IP to four requests per minute per Cloudflare location. This is an abuse mitigation, not a guarantee of model availability.
 - Bundled third-party OCR licenses are in `public/ocr`; vendored CSS attribution is in `vendor`.

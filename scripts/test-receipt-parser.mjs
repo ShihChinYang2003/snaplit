@@ -34,3 +34,16 @@ const mismatch=parseReceipt('Tea 5.00\nSubtotal 7.00\nTotal 8.00');mismatch.paid
 console.log('PASS: layout reconstruction, balance, coupons, shifted tax, supplemental payment, safe tip inference');
 console.log('PASS: receipt parsing, optional fields, TWD/JPY minor units, included tax, gratuity, discount, taxable items, paid-difference suggestion, cent conservation');
 if(process.argv[2]){const data=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));let found=0,reconciled=0,noitems=0;for(const sample of data){const draft=parseReceipt(sample.text),res=buildReceipt(draft);if(draft.total)found++;if(draft.total&&res.valid&&!res.warnings.length)reconciled++;if(!draft.items.length)noitems++;console.log(sample.file.slice(0,15), 'OCR confidence',sample.confidence,'items',draft.items.length,'printed',draft.total||'none','computed',res.total,'warnings',res.warnings.length);}console.log({photos:data.length,printedTotalDetected:found,reconciled,noitems});}
+
+// Smart Scan outputs are transcriptions, not calculated results.
+const {extractTranscript}=load('lib/smart-ocr-response.ts');
+const transcript=extractTranscript({choices:[{finish_reason:'stop',message:{content:'USD\nCoffee 10.00\nTea 20.00\nSubtotal 30.00\nTax 3.00\nGratuity 6.00\nTotal 39.00'}}]});
+assert.equal(buildReceipt(parseReceipt(transcript)).total,3900);
+assert.equal(extractTranscript({choices:[{finish_reason:'length',message:{content:'Coffee 10.00'}}]}),'');
+assert.equal(extractTranscript({response:'NO_RECEIPT'}),'');
+const {formatSplitText}=load('lib/split-export.ts');
+const sample=buildReceipt(parseReceipt(transcript)).items;
+const resultText=formatSplitText(sample,[{name:'A',amount:1300},{name:'B',amount:2600}]);
+assert.equal(resultText,'Snaplit — Split result (USD)\nA: $13.00\nB: $26.00\n\nItems: $30.00\nTax: $3.00\nService charge: $6.00\nTotal: $39.00');
+assert.ok(formatSplitText(built.items,[{name:'A',amount:170}]).includes('NT$170'));
+console.log('PASS: smart transcription extraction, truncated response rejection, plaintext settlement export');

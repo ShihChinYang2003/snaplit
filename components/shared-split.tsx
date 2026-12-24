@@ -8,6 +8,8 @@ import { moneyFor, currencyOf, type SplitView, type ReceiptItem } from "@/lib/re
 import ItemEditor from "@/components/item-editor";
 import {Brand} from "./brand";
 import BillSummary from "./bill-summary";
+import CopyResult from "./copy-result";
+import { formatSplitText } from "@/lib/split-export";
 
 const field = "h-11 w-full rounded-xl border border-[#d8e0d6] bg-white px-3 text-base outline-none focus:border-[#527565] focus:ring-4 focus:ring-[#527565]/10";
 const panel = "rounded-[24px] border border-[#d8e0d6] bg-white p-5 shadow-[0_12px_40px_rgba(38,61,52,.045)]";
@@ -178,6 +180,7 @@ export default function SharedSplit({ initialItems, roomId, onRoom, onSettle, on
             <div aria-live="polite">{state.totals ? <div className="mt-5 space-y-3">{state.people.map(person => <div key={person.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/10 px-4 py-3"><span className="break-words font-semibold">{person.name}</span><strong className="text-xl">{money.format(state.totals![person.id])}</strong></div>)}<p className="mt-3 text-sm text-white/70">Any rounding difference is shared one cent at a time in join order.</p></div> : <div className="py-8"><Users className="mb-3 size-7 text-[#b9d8bc]" /><p className="font-semibold">{state.allDone ? "A few items still need someone" : "Waiting for everyone"}</p><p className="mt-2 text-sm leading-6 text-white/70">{state.people.length < state.expected ? (state.expected - state.people.length) + " more to join. " : ""}{state.allDone ? "Select the remaining items to update the amounts." : "Amounts appear after all " + state.expected + " people join, finish, and every item is assigned."}</p></div>}</div>
             {state.unclaimed.length > 0 && <p className="mt-2 rounded-xl bg-amber-300/15 p-3 text-sm text-amber-100">{state.unclaimed.length} unselected item(s) · {money.format(state.items.filter(item => state.unclaimed.includes(item.id)).reduce((sum, item) => sum + item.afterTax, 0))}</p>}
             <BillSummary items={state.items} dark/>
+            {state.totals && <CopyResult disabled={busy||sync!=="synced"} text={formatSplitText(state.items,state.people.map(person=>({name:person.name,amount:state.totals![person.id]})))} />}
             {state.totals && <Button onClick={settle} className="mt-5 h-12 w-full rounded-2xl bg-white text-[#263d34] hover:bg-[#e0eadf]"><RefreshCw className="size-4" />Settle &amp; start new</Button>}
           </aside>
         </div>

@@ -3,7 +3,9 @@
   "name": "snaplit",
   "main": "vinext/server/fetch-handler",
   "compatibility_date": "2026-05-15",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "workers_dev": true,
   "d1_databases": [
     {
@@ -11,6 +13,19 @@
       "database_name": "snaplit-db",
       "database_id": "00000000-0000-4000-8000-000000000000",
       "migrations_dir": "drizzle"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "ratelimits": [
+    {
+      "name": "SCAN_LIMIT",
+      "namespace_id": "20261224",
+      "simple": {
+        "limit": 4,
+        "period": 60
+      }
     }
   ]
 }

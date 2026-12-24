@@ -10,6 +10,8 @@ import SharedSplit from "@/components/shared-split";
 import ReceiptIntake from "@/components/receipt-intake";
 import {Brand,Splash} from "@/components/brand";
 import BillSummary from "@/components/bill-summary";
+import CopyResult from "@/components/copy-result";
+import { formatSplitText } from "@/lib/split-export";
 import { currencyOf, moneyFor, type ReceiptItem } from "@/lib/receipt";
 
 const initialPeople = ["You"];
@@ -138,6 +140,7 @@ function LocalSplit({ initialItems, resume, onShare, onHome, onSettle }: { initi
             {unclaimed.length > 0 && <div className="rounded-2xl bg-[#ffca66]/15 px-4 py-3 text-sm text-[#ffd58a]">{unclaimed.length} item(s) still unselected, totaling {money.format(receiptTotal - assignedTotal)}.</div>}
           </div>}
           <BillSummary items={items} dark/>
+          {allDone && unclaimed.length === 0 && <CopyResult text={formatSplitText(items,people.map(person=>({name:displayName(person),amount:totals[person]})))} />}
           {allDone && unclaimed.length === 0 && <Button onClick={settle} className="mt-5 h-12 w-full rounded-2xl bg-white text-[#263d34] hover:bg-[#e0eadf]"><RotateCcw className="size-4" />Settle &amp; start new</Button>}
         </aside>
       </div>
