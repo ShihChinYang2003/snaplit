@@ -4,6 +4,7 @@ export const splits = sqliteTable("splits", {
   id: text("id").primaryKey(),
   hostHash: text("host_hash").notNull(),
   items: text("items").notNull(),
+  billName: text("bill_name").notNull().default(""),
   expected: integer("expected").notNull(),
   revision: integer("revision").notNull().default(0),
   createdAt: integer("created_at").notNull(),

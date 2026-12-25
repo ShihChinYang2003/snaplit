@@ -9,7 +9,7 @@ import ItemEditor from "@/components/item-editor";
 import {Brand} from "./brand";
 import BillSummary from "./bill-summary";
 import CopyResult, { ParticipantResult } from "./copy-result";
-import { formatSplitText } from "@/lib/split-export";
+import { cleanBillName, formatSplitText } from "@/lib/split-export";
 
 const field = "h-11 w-full rounded-xl border border-[#d8e0d6] bg-white px-3 text-base outline-none focus:border-[#527565] focus:ring-4 focus:ring-[#527565]/10";
 const panel = "rounded-[24px] border border-[#d8e0d6] bg-white p-5 shadow-[0_12px_40px_rgba(38,61,52,.045)]";
@@ -23,10 +23,11 @@ async function fetchJson<T>(url: string, options: RequestInit = {}): Promise<T> 
   return body as T;
 }
 
-export default function SharedSplit({ initialItems, roomId, onRoom, onSettle, onLocal }: { initialItems: ReceiptItem[]; roomId: string | null; onRoom: (id: string) => void; onSettle: () => void; onLocal: () => void }) {
+export default function SharedSplit({ initialItems, initialBillName, roomId, onRoom, onSettle, onLocal }: { initialItems: ReceiptItem[]; initialBillName:string; roomId: string | null; onRoom: (id: string) => void; onSettle: () => void; onLocal: () => void }) {
   const [draftItems, setDraftItems] = useState(initialItems);
   const [state, setState] = useState<SplitView | null>(null);
   const [name, setName] = useState("");
+  const [billName,setBillName]=useState(initialBillName);
   const [recovering, setRecovering] = useState(false);
   const [size, setSize] = useState("3");
   const [ready, setReady] = useState(false);
@@ -47,6 +48,7 @@ export default function SharedSplit({ initialItems, roomId, onRoom, onSettle, on
   useEffect(() => {
     if (state) setSize(String(state.expected));
   }, [state?.expected]);
+  useEffect(()=>{if(state)setBillName(state.billName??"");},[state?.billName]);
   useEffect(() => {
     if (roomId) { const url = new URL(window.location.href); url.search = ""; url.searchParams.set("room", roomId); url.hash = ""; setShareUrl(url.toString()); }
   }, [roomId]);
@@ -119,7 +121,7 @@ export default function SharedSplit({ initialItems, roomId, onRoom, onSettle, on
   return <main className="min-h-screen bg-[#fdfdf9] text-[#263d34]">
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-7 sm:py-8">
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div><Brand/><p className="mt-1 text-sm text-[#526b5c]">Shared split · {currencyOf(state?.items??draftItems)}</p></div>
+        <div><Brand/><p className="mt-1 text-sm text-[#526b5c]">{state?(state.billName||"Shared split"):(initialBillName||"Shared split")} · {currencyOf(state?.items??draftItems)}</p></div>
         <Button variant="outline" className="rounded-xl" onClick={onLocal}>{roomId?"Home":"Single device"}</Button>
       </header>
 
@@ -131,7 +133,8 @@ export default function SharedSplit({ initialItems, roomId, onRoom, onSettle, on
       {!roomId ? <section className={panel + " mx-auto max-w-xl"}>
         <h2 className="text-xl font-bold">Start a shared split</h2>
 
-        <form className="mt-5 space-y-4" onSubmit={event => { event.preventDefault(); void act("create", { name, expected: Number(size), items: draftItems }); }}>
+        <form className="mt-5 space-y-4" onSubmit={event => { event.preventDefault(); void act("create", { name, expected: Number(size), items: draftItems, billName:cleanBillName(billName) }); }}>
+          <input aria-label="Bill name (optional)" maxLength={80} placeholder="Bill name (optional)" value={billName} onChange={e=>setBillName(e.target.value)} className={field}/>
           <label className="block text-sm font-semibold">Your name<input required maxLength={40} value={name} onChange={event => setName(event.target.value)} className={field + " mt-2"} autoComplete="given-name" placeholder="e.g. Christine" /></label>
           <label className="block text-sm font-semibold">Total people, including you<input required type="number" min={1} max={30} step={1} value={size} onChange={event => setSize(event.target.value)} className={field + " mt-2"} /></label>
 
@@ -144,6 +147,7 @@ export default function SharedSplit({ initialItems, roomId, onRoom, onSettle, on
           <div className="mt-4 flex flex-col gap-2 sm:flex-row"><input aria-label="Shared split link" readOnly value={shareUrl} onFocus={event => event.target.select()} className={field + " min-w-0 flex-1 text-sm"} /><Button className="h-11 rounded-xl" onClick={copyLink}><Copy className="size-4" />{copied ? "Copied!" : "Copy invite link"}</Button></div>
           <p className="mt-2 text-sm text-[#526b5c]">Anyone with this link can view the bill and resume a participant by name. Share it only with your group.</p>
           <div className="mt-4 flex flex-wrap gap-2">{state.people.map(person => <span key={person.id} className={"flex max-w-full items-center gap-2 rounded-full px-3 py-2 text-sm " + (person.id === state.meId ? "bg-[#e0eadf] text-[#426353]" : "bg-[#f1f4ef] text-[#526b5c]")}>{person.done ? <Check className="size-4 shrink-0" /> : <Users className="size-4 shrink-0" />}<span className="break-words">{person.name}{person.id === state.meId ? " (you)" : ""} · {person.done ? "Done" : "Choosing"}</span></span>)}</div>
+          {state.isHost&&<form className="mt-4 flex gap-2" onSubmit={event=>{event.preventDefault();void act("rename",{billName:cleanBillName(billName),revision:state.revision});}}><input aria-label="Bill name (optional)" maxLength={80} placeholder="Bill name (optional)" value={billName} onChange={e=>setBillName(e.target.value)} className={field+" min-w-0 flex-1"}/>{cleanBillName(billName)!==(state.billName??"")&&<Button variant="outline" className="h-11 rounded-xl" type="submit" disabled={disabled}>Save</Button>}</form>}
           {state.isHost && <form className="mt-4 flex flex-wrap items-end gap-2 border-t border-[#e1e7de] pt-4" onSubmit={event => { event.preventDefault(); void act("size", { expected: Number(size), revision: state.revision }); }}><label className="text-sm font-semibold">Total people<input aria-label="Total people" type="number" required min={state.people.length} max={30} value={size} onChange={event => setSize(event.target.value)} className={field + " mt-1 max-w-28"} /></label><Button variant="outline" className="h-11 rounded-xl" type="submit" disabled={disabled || Number(size) === state.expected}>Update group size</Button></form>}
         </section>
 
@@ -178,10 +182,10 @@ export default function SharedSplit({ initialItems, roomId, onRoom, onSettle, on
           </section>
 
           <aside className="rounded-[24px] bg-[#263d34] p-5 text-white lg:sticky lg:top-5"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">Who owes what</h2></div>
-            <div aria-live="polite">{state.totals ? <div className="mt-5 space-y-3">{state.people.map(person => <ParticipantResult key={person.id} items={state.items} name={person.name} amount={state.totals![person.id]} breakdown={breakdowns[person.id]} disabled={busy||sync!=="synced"}/>)}<p className="mt-3 text-sm text-white/70">Any rounding difference is shared one cent at a time in join order.</p></div> : <div className="py-8"><Users className="mb-3 size-7 text-[#b9d8bc]" /><p className="font-semibold">{state.allDone ? "A few items still need someone" : "Waiting for everyone"}</p><p className="mt-2 text-sm leading-6 text-white/70">{state.people.length < state.expected ? (state.expected - state.people.length) + " more to join. " : ""}{state.allDone ? "Select the remaining items to update the amounts." : "Amounts appear after all " + state.expected + " people join, finish, and every item is assigned."}</p></div>}</div>
+            <div aria-live="polite">{state.totals ? <div className="mt-5 space-y-3">{state.people.map(person => <ParticipantResult key={person.id} items={state.items} name={person.name} billName={state.billName} amount={state.totals![person.id]} breakdown={breakdowns[person.id]} disabled={busy||sync!=="synced"}/>)}<p className="mt-3 text-sm text-white/70">Any rounding difference is shared one cent at a time in join order.</p></div> : <div className="py-8"><Users className="mb-3 size-7 text-[#b9d8bc]" /><p className="font-semibold">{state.allDone ? "A few items still need someone" : "Waiting for everyone"}</p><p className="mt-2 text-sm leading-6 text-white/70">{state.people.length < state.expected ? (state.expected - state.people.length) + " more to join. " : ""}{state.allDone ? "Select the remaining items to update the amounts." : "Amounts appear after all " + state.expected + " people join, finish, and every item is assigned."}</p></div>}</div>
             {state.unclaimed.length > 0 && <p className="mt-2 rounded-xl bg-amber-300/15 p-3 text-sm text-amber-100">{state.unclaimed.length} unselected item(s) · {money.format(state.items.filter(item => state.unclaimed.includes(item.id)).reduce((sum, item) => sum + item.afterTax, 0))}</p>}
             <BillSummary items={state.items} dark/>
-            {state.totals && <CopyResult disabled={busy||sync!=="synced"} text={formatSplitText(state.items,state.people.map(person=>({name:person.name,amount:state.totals![person.id]})))} />}
+            {state.totals && <CopyResult disabled={busy||sync!=="synced"} text={formatSplitText(state.items,state.people.map(person=>({name:person.name,amount:state.totals![person.id]})),state.billName)} />}
             {state.totals && <Button onClick={settle} className="mt-5 h-12 w-full rounded-2xl bg-white text-[#263d34] hover:bg-[#e0eadf]"><RefreshCw className="size-4" />Settle &amp; start new</Button>}
           </aside>
         </div>

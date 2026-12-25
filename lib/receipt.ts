@@ -21,7 +21,7 @@ export function receiptSummary(items: ReceiptItem[]) {
 }
 export type SharedPerson = { id: string; name: string; selections: string[]; done: boolean; revision: number };
 export type SplitView = {
-  id: string; expected: number; revision: number; items: ReceiptItem[];
+  id: string; expected: number; revision: number; items: ReceiptItem[]; billName:string;
   people: SharedPerson[]; meId: string | null; isHost: boolean;
   allDone: boolean; unclaimed: string[]; totals: Record<string, number> | null;
 };

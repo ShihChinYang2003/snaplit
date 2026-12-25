@@ -63,8 +63,8 @@ function browser() {
 const [host, bob, carol, stranger] = Array.from({ length: 4 }, browser);
 for (const client of [host, bob, carol, stranger]) assert.equal((await client('GET')).status, 200);
 const roomId = crypto.randomUUID();
-let r = await host('POST', { action: 'create', roomId, name: 'Alice', expected: 3, items: receiptItems });
-assert.equal(r.status, 200); assert.equal(r.body.people.length, 1); assert.equal(r.body.isHost, true);
+let r = await host('POST', { action: 'create', roomId, name: 'Alice', expected: 3, items: receiptItems, billName:'測試' });
+assert.equal(r.status, 200); assert.equal(r.body.billName,'測試'); assert.equal(r.body.people.length, 1); assert.equal(r.body.isHost, true);
 const hostId = r.body.meId;
 assert.equal(r.body.totals, null);
 assert.equal((await host('POST', { action: 'create', roomId, name: 'Alice', expected: 3, items: receiptItems })).body.people.length, 1);
@@ -77,6 +77,15 @@ assert.equal((await bob('POST', { action: 'join', roomId, name: 'Bob again' })).
 assert.equal((await stranger('POST', { action: 'select', roomId, revision: 0, itemIds: ['i1'], personId: hostId })).status, 403);
 assert.equal((await bob('POST', { action: 'size', roomId, revision: 0, expected: 5 })).status, 403);
 const roomState = (await host('GET', null, roomId)).body;
+assert.equal(roomState.billName,'測試');
+assert.equal((await bob('GET',null,roomId)).body.billName,'測試');
+assert.equal((await bob('POST',{action:'rename',roomId,revision:roomState.revision,billName:'No'})).status,403);
+assert.equal((await host('POST',{action:'rename',roomId,revision:roomState.revision,billName:'X'.repeat(81)})).status,400);
+const rename=await host('POST',{action:'rename',roomId,revision:roomState.revision,billName:'Dinner'});
+assert.equal(rename.status,200);assert.equal(rename.body.billName,'Dinner');
+assert.equal((await host('POST',{action:'rename',roomId,revision:roomState.revision,billName:'Stale'})).status,409);
+assert.equal((await carol('GET',null,roomId)).body.billName,'Dinner');
+
 assert.equal((await host('POST', { action: 'size', roomId, revision: roomState.revision, expected: 2 })).status, 409);
 const ids = receiptItems.map(item => item.id);
 // Three independent device updates must not overwrite one another.

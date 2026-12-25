@@ -11,7 +11,7 @@ import ReceiptIntake from "@/components/receipt-intake";
 import {Brand,Splash} from "@/components/brand";
 import BillSummary from "@/components/bill-summary";
 import CopyResult, { ParticipantResult } from "@/components/copy-result";
-import { formatSplitText } from "@/lib/split-export";
+import { cleanBillName, formatSplitText } from "@/lib/split-export";
 import { calculateAllocations, currencyOf, moneyFor, type ReceiptItem } from "@/lib/receipt";
 
 const initialPeople = ["You"];
@@ -22,8 +22,9 @@ function readSaved(){try{const v=localStorage.getItem(localStorageKey);if(v){con
 
 const displayName = (name: string) => name === "\u4f60" ? "You" : name;
 
-function LocalSplit({ initialItems, resume, onShare, onHome, onSettle }: { initialItems:ReceiptItem[];resume:boolean;onShare: (items: ReceiptItem[]) => void;onHome:()=>void;onSettle:()=>void }) {
+function LocalSplit({ initialItems, initialBillName, resume, onShare, onHome, onSettle }: { initialItems:ReceiptItem[];initialBillName:string;resume:boolean;onShare: (items: ReceiptItem[],billName:string) => void;onHome:()=>void;onSettle:()=>void }) {
   const [items, setItems] = useState(initialItems);
+  const [billName,setBillName]=useState(initialBillName);
   const money=moneyFor(currencyOf(items));
   const [people, setPeople] = useState(initialPeople);
   const [activePerson, setActivePerson] = useState(initialPeople[0]);
@@ -37,13 +38,13 @@ function LocalSplit({ initialItems, resume, onShare, onHome, onSettle }: { initi
     if (parsed) try {
       if (Array.isArray(parsed.items) && parsed.items.length) setItems(parsed.items);
       setPeople(parsed.people ?? initialPeople); setActivePerson(parsed.activePerson ?? initialPeople[0]);
-      setClaims(parsed.claims ?? initialClaims); setDone(parsed.done ?? []);
+      setClaims(parsed.claims ?? initialClaims); setDone(parsed.done ?? []);setBillName(cleanBillName(parsed.billName));
     } catch {}
     setHydrated(true);
   }, []);
   useEffect(() => {
-    if (hydrated) try{window.localStorage.setItem(localStorageKey, JSON.stringify({ items, people, activePerson, claims, done }));}catch{}
-  }, [items, people, activePerson, claims, done, hydrated]);
+    if (hydrated) try{window.localStorage.setItem(localStorageKey, JSON.stringify({ items, people, activePerson, claims, done, billName:cleanBillName(billName) }));}catch{}
+  }, [items, people, activePerson, claims, done, hydrated,billName]);
 
   const {totals,breakdowns} = useMemo(()=>calculateAllocations(items,people.map(id=>({id,selections:items.filter(item=>(claims[item.id]??[]).includes(id)).map(item=>item.id)}))),[people,claims,items]);
   const allDone = people.length > 0 && people.every((person) => done.includes(person));
@@ -86,10 +87,11 @@ function LocalSplit({ initialItems, resume, onShare, onHome, onSettle }: { initi
         <div><Brand/><p className="mt-1 text-sm text-[#526b5c]">{currencyOf(items)} · {money.format(receiptTotal)}</p></div>
         <div className="flex gap-2"><Button variant="ghost" size="icon" onClick={()=>{if(window.confirm("Reset selections?"))reset();}} aria-label="Reset all selections"><RotateCcw className="size-4" /></Button><Button variant="outline" onClick={onHome}>Home</Button></div>
       </header>
+      <input aria-label="Bill name (optional)" placeholder="Bill name (optional)" maxLength={80} value={billName} onChange={e=>setBillName(e.target.value)} className="mb-4 h-11 w-full rounded-xl border border-[#d8e0d6] bg-white px-3 text-base outline-none focus:border-[#527565]"/>
       <ItemEditor items={items} onSave={next => { setItems(next); setClaims(Object.fromEntries(next.map(item => [item.id, []]))); setDone([]); return true; }} />
 
 
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#c5d7c8] bg-[#e0eadf] p-4"><span className="font-semibold">Split on separate phones</span><Button onClick={() => onShare(items)} className="h-11 rounded-xl">Share across devices</Button></div>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#c5d7c8] bg-[#e0eadf] p-4"><span className="font-semibold">Split on separate phones</span><Button onClick={() => onShare(items,cleanBillName(billName))} className="h-11 rounded-xl">Share across devices</Button></div>
 
       <section className="mb-5 rounded-[24px] border border-[#d8e0d6] bg-white p-4 shadow-[0_12px_40px_rgba(38,61,52,.045)] sm:p-5">
         <div className="mb-4 flex items-center justify-between gap-3"><div className="flex items-center gap-2 font-semibold"><Users className="size-4 text-[#527565]" />Who is choosing?</div><span className="text-sm text-[#526b5c]">{done.length}/{people.length} done</span></div>
@@ -124,11 +126,11 @@ function LocalSplit({ initialItems, resume, onShare, onHome, onSettle }: { initi
         <aside className="sticky top-5 rounded-[24px] bg-[#263d34] p-5 text-white shadow-[0_18px_48px_rgba(38,61,52,.12)]">
           <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-bold">Who owes what</h2></div>
           {!allDone ? <div className="py-10 text-center"><div className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-white/10"><Users className="size-6 text-[#b9d8bc]" /></div><p className="font-semibold">Waiting for everyone</p><p className="mt-2 text-sm leading-6 text-white/60">{people.length - done.length} still to finish. Amounts appear when everyone is done.</p></div> : <div className="mt-5 space-y-3">
-            {people.map((person) => <ParticipantResult key={person} items={items} name={displayName(person)} amount={totals[person]} breakdown={breakdowns[person]} remind={unclaimed.length === 0}/>)}
+            {people.map((person) => <ParticipantResult key={person} items={items} name={displayName(person)} billName={billName} amount={totals[person]} breakdown={breakdowns[person]} remind={unclaimed.length === 0}/>)}
             {unclaimed.length > 0 && <div className="rounded-2xl bg-[#ffca66]/15 px-4 py-3 text-sm text-[#ffd58a]">{unclaimed.length} item(s) still unselected, totaling {money.format(receiptTotal - assignedTotal)}.</div>}
           </div>}
           <BillSummary items={items} dark/>
-          {allDone && unclaimed.length === 0 && <CopyResult text={formatSplitText(items,people.map(person=>({name:displayName(person),amount:totals[person]})))} />}
+          {allDone && unclaimed.length === 0 && <CopyResult text={formatSplitText(items,people.map(person=>({name:displayName(person),amount:totals[person]})),billName)} />}
           {allDone && unclaimed.length === 0 && <Button onClick={settle} className="mt-5 h-12 w-full rounded-2xl bg-white text-[#263d34] hover:bg-[#e0eadf]"><RotateCcw className="size-4" />Settle &amp; start new</Button>}
         </aside>
       </div>
@@ -139,6 +141,7 @@ function LocalSplit({ initialItems, resume, onShare, onHome, onSettle }: { initi
 export default function Home(){
  const [loaded,setLoaded]=useState(false),[splash,setSplash]=useState(true);
  const [mode,setMode]=useState<"home"|"local"|"shared">("home");
+ const [billName,setBillName]=useState("");
  const [draft,setDraft]=useState<ReceiptItem[]>([]),[resume,setResume]=useState(false),[saved,setSaved]=useState(false);
  const [rooms,setRooms]=useState<string[]>([]),[roomId,setRoomId]=useState<string|null>(null);
  const readRooms=()=>{try{const a=JSON.parse(localStorage.getItem(recentKey)??"[]");return Array.isArray(a)?a.filter((x:unknown)=>typeof x==="string"&&/^[0-9a-f-]{36}$/.test(x)).slice(0,10):[];}catch{return [];}};
@@ -153,7 +156,7 @@ export default function Home(){
  function goHome(){const url=new URL(location.href);url.search="";url.hash="";history.pushState({},"",url);setRoomId(null);setMode("home");setSaved(!!readSaved());setRooms(readRooms());window.scrollTo(0,0);}
  function openRoom(id:string){const url=new URL(location.href);url.search="";url.searchParams.set("room",id);url.hash="";history.pushState({},"",url);remember(id);setRoomId(id);setMode("shared");}
  if(!loaded||splash)return <Splash/>;
- if(mode==="shared")return <SharedSplit key={roomId??"new"} initialItems={draft} roomId={roomId} onRoom={openRoom} onSettle={goHome} onLocal={()=>{if(!roomId&&draft.length){setMode("local");setResume(false);}else goHome();}}/>;
- if(mode==="local")return <LocalSplit initialItems={draft} resume={resume} onShare={items=>{setDraft(items);setMode("shared");}} onHome={goHome} onSettle={goHome}/>;
- return <ReceiptIntake saved={saved} rooms={rooms} onRoom={openRoom} onResume={()=>{const d=readSaved();if(d){setDraft(d.items);setResume(true);setMode("local");}}} onStart={(items,next)=>{if(next==="local"&&saved&&!window.confirm("Replace the current local draft?"))return;setDraft(items);setResume(false);setMode(next);window.scrollTo(0,0);}}/>;
+ if(mode==="shared")return <SharedSplit key={roomId??"new"} initialItems={draft} initialBillName={billName} roomId={roomId} onRoom={openRoom} onSettle={goHome} onLocal={()=>{if(!roomId&&draft.length){setMode("local");setResume(false);}else goHome();}}/>;
+ if(mode==="local")return <LocalSplit initialItems={draft} initialBillName={billName} resume={resume} onShare={(items,title)=>{setDraft(items);setBillName(title);setMode("shared");}} onHome={goHome} onSettle={goHome}/>;
+ return <ReceiptIntake saved={saved} rooms={rooms} onRoom={openRoom} onResume={()=>{const d=readSaved();if(d){setDraft(d.items);setBillName(cleanBillName(d.billName));setResume(true);setMode("local");}}} onStart={(items,next,title)=>{if(next==="local"&&saved&&!window.confirm("Replace the current local draft?"))return;setDraft(items);setBillName(title);setResume(false);setMode(next);window.scrollTo(0,0);}}/>;
 }

@@ -15,6 +15,13 @@
       "when": 1794929741397,
       "tag": "0001_wandering_annihilus",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798165077393,
+      "tag": "0002_productive_prowler",
+      "breakpoints": true
     }
   ]
 }

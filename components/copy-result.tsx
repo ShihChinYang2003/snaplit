@@ -47,9 +47,9 @@ export default function CopyResult({text,disabled=false}:{text:string;disabled?:
  </div>;
 }
 
-export function ParticipantResult({items,name,amount,breakdown,remind=true,disabled=false}:{items:ReceiptItem[];name:string;amount:number;breakdown:ParticipantBreakdown;remind?:boolean;disabled?:boolean}) {
+export function ParticipantResult({items,name,amount,breakdown,billName="",remind=true,disabled=false}:{items:ReceiptItem[];name:string;amount:number;billName?:string;breakdown:ParticipantBreakdown;remind?:boolean;disabled?:boolean}) {
  const money=moneyFor(currencyOf(items));
- const message=formatPaymentReminder(items,{name,amount});
+ const message=formatPaymentReminder(items,{amount},billName);
  const {outcome,busy,field,act}=useTextActions(message);
  const [expanded,setExpanded]=useState(false);
  const detailId=useId();

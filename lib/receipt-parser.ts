@@ -73,7 +73,7 @@ function normalizeRows(raw:string,currency:Currency,draft:Draft){
  }
  return rows;
 }
-export function parseReceipt(raw:string, override?:Currency):Draft{
+function parseSingleReceipt(raw:string, override?:Currency):Draft{
  const currency=override??inferCurrency(raw),draft=blankDraft(currency);
  let lastName="",seenSummary=false,seenTotal=false,suggestedTips=false,lastItem:DraftLine|undefined;
  let taxParts:number[]=[],postTotalTaxParts:number[]=[],includedTaxAmounts:number[]=[],taxTotal:number|null=null,discount=0,lineDiscount=0,discountTotal:number|null=null;
@@ -228,6 +228,109 @@ export function parseReceipt(raw:string, override?:Currency):Draft{
  if(!draft.total)draft.notes.push("Receipt total not detected. Check all items.");
  return draft;
 }
+
+// Explicit document boundaries are emitted by Smart Scan. A plainly printed
+// PAYMENT SLIP title is also supported for local OCR and pasted transcripts.
+// Never separate two sheets by guessing from repeated Total/Tax lines alone.
+type ReceiptDocument={kind:"receipt"|"payment";text:string};
+export function splitReceiptDocuments(raw:string):ReceiptDocument[]{
+ const docs:ReceiptDocument[]=[];
+ let kind:ReceiptDocument["kind"]="receipt",rows:string[]=[];
+ const flush=()=>{const text=rows.join("\n").trim();if(text&&(!/^[A-Z]{3}$/.test(text)||!currencies.includes(text as Currency)))docs.push({kind,text});rows=[];};
+ for(const row of raw.split(/\r?\n/)){
+  const line=clean(row);
+  const marker=line.match(/^\[\s*(ITEMIZED RECEIPT|PAYMENT SLIP)\s*\]$/i);
+  const paymentHeading=/^(?:CARD |CREDIT CARD )?PAYMENT SLIP$/i.test(line);
+  if(marker||(paymentHeading&&kind!=="payment")){
+   flush();kind=(marker?.[1]?.toUpperCase()==="ITEMIZED RECEIPT")?"receipt":"payment";continue;
+  }
+  rows.push(row);
+ }
+ flush();return docs;
+}
+// A payment slip is independent evidence, not a second source of item rows,
+// tax, discounts or service charges. Suggested tips are never actual charges.
+type SlipReading={base:number|null;final:number|null;tip:number|null;ambiguous:boolean;tax:number[];service:number[]};
+function readPaymentSlip(text:string,currency:Currency):SlipReading{
+ const rows=text.split(/\r?\n/).map(clean).filter(Boolean);
+ const base=new Set<number>(),subtotals=new Set<number>(),totals=new Set<number>(),paid=new Set<number>(),tips=new Set<number>(),tax=new Set<number>(),service=new Set<number>();
+ for(let i=0;i<rows.length;i++){
+  const line=rows[i];
+  if(/(?:suggested|recommended)\s+(?:gratuity|tip)|tip\s*(?:guide|suggestions|options)|suggested amounts/i.test(line))break;
+  if(dateLine.test(line))continue;
+  let m=amountsOf(line,currency).at(-1);
+  const label=(m?line.slice(0,m.index):line).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,"").trim();
+  if(/%|suggest|recommend|savings|discount|coupon|change|cash back|balance|alternative|pay in cash|cash total|total cash/i.test(label))continue;
+  if(/tax|vat|gst|hst|稅額/i.test(label)){if(m)tax.add(m.value);continue;}
+  if(/gratuity|service charge|service fee|\b(?:cc|card) fee|服務費/i.test(label)){if(m)service.add(m.value);continue;}
+  const group=/^\s*(?:amount paid|total paid|paid amount|payment amount|charge total|final total|total charged|charged amount|實付)\s*$/i.test(label)?paid:
+   /^\s*(?:total|grand total|total amount|total amt|總計|總額|合計)\s*$/i.test(label)?totals:
+   /^\s*(?:amount|amt|base amount|sale amount|purchase amount|check total|amount before tip|total before tip)\s*$/i.test(label)?base:
+   /^\s*(?:tip|tips|小費)\s*$/i.test(label)?tips:/^\s*(?:subtotal|sub total)\s*$/i.test(label)?subtotals:null;
+  if(!group)continue;
+  if(!m&&i+1<rows.length&&!/\p{L}/u.test(rows[i+1]))m=amountsOf(rows[i+1],currency).at(-1);
+  if(m&&!m.negative)group.add(m.value);
+ }
+ // Explicit paid/charged values outrank a printed pre-tip total. A different
+ // total may corroborate the base, but may not be counted a second time.
+ const final=paid.size===1?[...paid][0]:paid.size===0&&totals.size===1?[...totals][0]:null;
+ if(paid.size===1&&totals.size===1&&[...totals][0]!==final)base.add([...totals][0]);
+ if(!base.size&&!tax.size&&!service.size)for(const value of subtotals)base.add(value);
+ const ambiguous=base.size>1||tips.size>1||paid.size>1||totals.size>1;
+ return {base:base.size===1?[...base][0]:null,final,tip:tips.size===1?[...tips][0]:null,ambiguous,tax:[...tax],service:[...service]};
+}
+type PaymentMerge={draft:Draft;matched:boolean;message:string};
+export function mergePaymentSlip(receipt:Draft,text:string,supplemental=false):PaymentMerge{
+ const currency=receipt.currency;
+ const docs=splitReceiptDocuments(text);
+ const slipDocs=docs.filter(d=>d.kind==="payment");
+ // An explicitly selected supplemental scan may be unmarked. Multiple slip
+ // sections are not silently combined (two card copies or split tenders).
+ const reject=(message:string):PaymentMerge=>({draft:{...receipt,notes:[...new Set([...receipt.notes,message])]},matched:false,message});
+ if(slipDocs.length>1)return reject("Multiple payment slips detected. Confirm the final paid amount manually.");
+ const slipText=slipDocs[0]?.text??text;
+ const explicitCurrency=slipText.split(/\r?\n/).map(s=>s.trim().toUpperCase()).find(s=>currencies.includes(s as Currency));
+ if(explicitCurrency&&explicitCurrency!==currency)return reject("The payment slip currency does not match the receipt.");
+ const slip=readPaymentSlip(slipText,currency);
+ if(slip.ambiguous||slip.final===null||slip.final<=0)return reject("Payment slip amount is unclear. Enter the final paid amount manually.");
+ const calc=buildReceipt(receipt),expected=toUnits(receipt.total,currency),alreadyPaid=toUnits(receipt.paid,currency);
+ // First reconcile the itemized receipt. A difference due to missing items,
+ // tax or a discount must never be disguised as a payment-slip tip.
+ if(!calc.valid||(!supplemental&&expected===null)||(expected!==null&&calc.total!==expected)||calc.warnings.some(w=>w!=="Paid amount is below the calculated total."))return reject("Check the itemized receipt total before applying the payment slip.");
+ if(receipt.notes.some(n=>n.startsWith("Multiple printed totals")||n.startsWith("Tax inclusion is unclear")))return reject("Confirm the itemized receipt total before applying the payment slip.");
+ if(alreadyPaid!==null&&alreadyPaid!==slip.final)return reject("The receipt and payment slip show different paid amounts. Check both.");
+ // Receipts can already contain part or all of a printed tip. Compare with
+ // the pre-tip amount as well as the complete itemized total.
+ const originalTip=toUnits(receipt.tip,currency)??0,delta=slip.final-calc.total;
+ if(delta<0)return reject("Payment slip is below the itemized total. Check cash discounts or partial payments.");
+ const baseMatch=slip.base===calc.total||slip.base===calc.total-originalTip;
+ if(slip.base!==null&&!baseMatch)return reject("Payment slip base amount does not match the itemized receipt.");
+ const explicitTipMatches=slip.tip!==null&&(slip.tip===delta||slip.tip===originalTip+delta);
+ const compatible=delta===0?slip.tip===null||slip.tip===0||slip.tip===originalTip||slip.tip===(toUnits(receipt.service,currency)??0):slip.tip===null||explicitTipMatches;
+ if(!compatible)return reject("Payment slip tip and total do not reconcile. Verify the amounts.");
+ if(delta>0&&!explicitTipMatches&&(slip.tax.some(t=>t!==(toUnits(receipt.tax,currency)??0))||slip.service.some(t=>t!==(toUnits(receipt.service,currency)??0))))return reject("Payment slip shows different taxes or fees. Verify those charges before adding a tip.");
+ if(delta>0&&!baseMatch&&!explicitTipMatches&&!supplemental)return reject("Could not match the payment slip to this receipt. Confirm the paid amount manually.");
+ const draft={...receipt,paid:unitsText(slip.final,currency),notes:[...receipt.notes]};
+ if(delta>0&&explicitTipMatches){
+  draft.tip=unitsText(originalTip+delta,currency);
+  draft.total=unitsText(slip.final,currency); // independently printed final total
+ }
+ const message="Receipt and payment slip matched. Verify the final paid amount.";
+ if(!supplemental)draft.notes.push(message);
+ return {draft,matched:true,message};
+}
+export function parseReceipt(raw:string,override?:Currency):Draft{
+ const docs=splitReceiptDocuments(raw);
+ const receipts=docs.filter(d=>d.kind==="receipt"),slips=docs.filter(d=>d.kind==="payment");
+ const currency=override??inferCurrency(receipts[0]?.text??raw);
+ if(!slips.length&&receipts.length<=1)return parseSingleReceipt(receipts[0]?.text??raw,currency);
+ if(!receipts.length){const draft=blankDraft(currency);draft.notes.push("No itemized receipt detected. Scan the receipt with the purchased items.");return draft;}
+ const draft=parseSingleReceipt(receipts[0].text,currency);
+ if(receipts.length>1){draft.notes.push("Multiple itemized receipts detected. Scan one bill at a time.");return draft;}
+ if(slips.length!==1){draft.notes.push("Multiple payment slips detected. Confirm the final paid amount manually.");return draft;}
+ return mergePaymentSlip(draft,slips[0].text).draft;
+}
+
 // Candidate ranking prioritizes observed totals and independently read subtotal/fee
 // reconciliation. It never inserts new prices or fills a discrepancy silently.
 export function receiptQuality(d:Draft,confidence=0):number{
@@ -238,6 +341,7 @@ export function receiptQuality(d:Draft,confidence=0):number{
  if(sub!==null)score+=b.warnings.some(w=>w.startsWith("Subtotal"))?-8:12;
  if(!b.valid)score-=25;
  if(d.notes.some(n=>n.startsWith("Multiple printed totals")))score-=15;
+ if(d.notes.some(n=>n.startsWith("Receipt and payment slip matched")))score+=8;
  return score;
 }
 type Candidate={text:string;confidence:number;draft:Draft;layout:boolean;source:number};
@@ -269,8 +373,8 @@ function alignItems(a:DraftLine[],b:DraftLine[]){
 }
 function reconcileObserved(base:Candidate,others:Candidate[]):Candidate|null{
  const d=base.draft,c=d.currency,target=toUnits(d.total,c);
- if(target===null||d.items.length<3||d.items.length>60||d.notes.some(n=>n.startsWith("Multiple printed totals")))return null;
- const usable=others.filter(x=>x.source!==base.source&&x.draft.currency===c&&(!x.draft.total||x.draft.total===d.total)&&x.draft.items.length>=3);
+ if(splitReceiptDocuments(base.text).length>1||target===null||d.items.length<3||d.items.length>60||d.notes.some(n=>n.startsWith("Multiple printed totals")))return null;
+ const usable=others.filter(x=>splitReceiptDocuments(x.text).length===1&&x.source!==base.source&&x.draft.currency===c&&(!x.draft.total||x.draft.total===d.total)&&x.draft.items.length>=3);
  const aligned=usable.map(o=>({o,pairs:alignItems(d.items,o.draft.items)})).filter(o=>o.pairs.length>=Math.max(2,Math.ceil(Math.min(d.items.length,o.o.draft.items.length)*.55)));
  if(!aligned.length)return null;
  // Summary amounts must themselves have been read by OCR, and a subtotal must
@@ -340,16 +444,8 @@ export function selectReceiptCandidate(passes:{text:string;confidence:number;lay
 }
 // Payment slips are supplemental: never parse their amounts into product rows.
 export function paymentSlipTotal(text:string, currency:Currency):string{
- const rows=text.split(/\r?\n/).map(clean).filter(Boolean);
- let final="",guide=false;
- for(let i=0;i<rows.length;i++){
-  const line=rows[i];if(/tip\s*(?:guide|suggestions|options)/i.test(line)){guide=true;continue;}
-  let m=amountsOf(line,currency).at(-1);const label=m?line.slice(0,m.index):line;
-  if(!/\b(?:total(?:\s+paid)?|amount paid|paid amount|grand total)\b|實付|總計/.test(label.toLowerCase())||/sub\s*total|suggested|savings|coupons|tax|%/i.test(label))continue;
-  if(!m&&i+1<rows.length&&!/\p{L}/u.test(rows[i+1]))m=amountsOf(rows[i+1],currency).at(-1);
-  if(m&&m.value>0&&!guide)final=unitsText(m.value,currency);
- }
- return final;
+ const slip=readPaymentSlip(text,currency);
+ return slip.ambiguous||slip.final===null||slip.final<=0?"":unitsText(slip.final,currency);
 }
 export function allocate(total:number, weights:number[]):number[]{
  const sum=weights.reduce((a,b)=>a+b,0);

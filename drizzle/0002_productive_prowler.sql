@@ -1,0 +1,1 @@
+ALTER TABLE `splits` ADD `bill_name` text DEFAULT '' NOT NULL;

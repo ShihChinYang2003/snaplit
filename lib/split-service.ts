@@ -1,9 +1,10 @@
+import { cleanBillName } from "./split-export";
 import { calculateSplit, currencies, type ReceiptItem, type SharedPerson, type SplitView } from "./receipt";
 
 export class SplitError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
-type RoomRow = { id: string; host_hash: string; items: string; expected: number; revision: number };
+type RoomRow = { id: string; host_hash: string; items: string; bill_name:string; expected: number; revision: number };
 type PersonRow = { id: string; owner_hash: string; name: string; selections: string; done: number; revision: number };
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function validRoomId(value: unknown): string {
@@ -15,6 +16,11 @@ function nameValue(value: unknown) {
   const name = value.trim().normalize("NFKC");
   if (!name || name.length > 40 || /[\u0000-\u001f\u007f]/.test(name)) throw new SplitError("Use a name between 1 and 40 characters.");
   return name;
+}
+function billNameValue(value:unknown){
+ if(value===undefined)return "";
+ if(typeof value!=="string"||value.length>80||/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(value))throw new SplitError("Use a bill name up to 80 characters.");
+ return cleanBillName(value);
 }
 function expectedValue(value: unknown) {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 30) throw new SplitError("Group size must be between 1 and 30.");
@@ -71,7 +77,7 @@ export async function readSplit(db: D1Database, id: string, actor: string): Prom
   validRoomId(id);
   // A transactional batch keeps the room revision and participant snapshot consistent.
   const [rooms, members] = await db.batch([
-    db.prepare("SELECT id, host_hash, items, expected, revision FROM splits WHERE id = ?").bind(id),
+    db.prepare("SELECT id, host_hash, items, bill_name, expected, revision FROM splits WHERE id = ?").bind(id),
     db.prepare("SELECT id, owner_hash, name, selections, done, revision FROM participants WHERE room_id = ? ORDER BY created_at, id").bind(id),
   ]);
   const room = rooms.results[0] as RoomRow | undefined;
@@ -79,7 +85,7 @@ export async function readSplit(db: D1Database, id: string, actor: string): Prom
   const rows = members.results as PersonRow[];
   const people: SharedPerson[] = rows.map(row => ({ id: row.id, name: row.name, selections: JSON.parse(row.selections), done: !!row.done, revision: row.revision }));
   const items: ReceiptItem[] = JSON.parse(room.items);
-  return { id, expected: room.expected, revision: room.revision, items, people,
+  return { id, expected: room.expected, revision: room.revision, items, billName:room.bill_name, people,
     meId: rows.find(row => row.owner_hash === actor)?.id ?? null, isHost: room.host_hash === actor,
     ...calculateSplit(items, people, room.expected) };
 }
@@ -89,7 +95,7 @@ export async function mutateSplit(db: D1Database, actor: string, payload: Record
   const action = payload.action;
   if (action === "create") {
     const name = nameValue(payload.name), expected = expectedValue(payload.expected);
-    const items = itemValues(payload.items);
+    const items = itemValues(payload.items),billName=billNameValue(payload.billName);
     const existing = await db.prepare("SELECT host_hash FROM splits WHERE id = ?").bind(id).first<{ host_hash: string }>();
     if (existing) {
       if (existing.host_hash !== actor) throw new SplitError("Please start a new split.", 409);
@@ -98,13 +104,20 @@ export async function mutateSplit(db: D1Database, actor: string, payload: Record
     const recent = await db.prepare("SELECT count(*) AS n FROM splits WHERE host_hash = ? AND created_at > ?").bind(actor, Date.now() - 3600000).first<{ n: number }>();
     if ((recent?.n ?? 0) >= 20) throw new SplitError("Too many new splits. Please try again later.", 429);
     await db.batch([
-      db.prepare("INSERT INTO splits (id, host_hash, items, expected, revision, created_at) VALUES (?, ?, ?, ?, 0, ?) ON CONFLICT(id) DO NOTHING").bind(id, actor, JSON.stringify(items), expected, Date.now()),
+      db.prepare("INSERT INTO splits (id, host_hash, items, bill_name, expected, revision, created_at) VALUES (?, ?, ?, ?, ?, 0, ?) ON CONFLICT(id) DO NOTHING").bind(id, actor, JSON.stringify(items), billName, expected, Date.now()),
       db.prepare("INSERT INTO participants (id, room_id, owner_hash, name, name_key, selections, done, revision, created_at) SELECT ?, id, ?, ?, ?, '[]', 0, 0, ? FROM splits WHERE id = ? AND host_hash = ? ON CONFLICT(room_id, owner_hash) DO NOTHING").bind(crypto.randomUUID(), actor, name, name.toLowerCase(), Date.now(), id, actor),
     ]);
     return readSplit(db, id, actor);
   }
 
   const state = await readSplit(db, id, actor);
+  if (action === "rename") {
+    if (!state.isHost) throw new SplitError("Only the host can rename the bill.",403);
+    const billName=billNameValue(payload.billName),revision=version(payload.revision);
+    const result=await db.prepare("UPDATE splits SET bill_name = ?, revision = revision + 1 WHERE id = ? AND host_hash = ? AND revision = ?").bind(billName,id,actor,revision).run();
+    if(!result.meta.changes)throw new SplitError("This bill changed in another tab. Refresh before saving.",409);
+    return readSplit(db,id,actor);
+  }
   if (action === "items") {
     if (!state.isHost) throw new SplitError("Only the host can edit receipt items.", 403);
     const items = itemValues(payload.items), revision = version(payload.revision), encoded = JSON.stringify(items);
