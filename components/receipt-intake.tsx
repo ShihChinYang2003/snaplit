@@ -13,6 +13,12 @@ const input="w-full rounded-xl border border-[#d8e0d6] bg-white px-3 py-2.5 text
 const panel="rounded-[26px] border border-[#dce5db] bg-white p-5 sm:p-7";
 const reviewAction="h-auto min-h-11 min-w-0 w-full whitespace-nowrap gap-1.5 rounded-xl border-[#cbd8cc] bg-[#f7f9f5] px-2 py-2 text-xs sm:text-sm text-[#527565] shadow-none hover:bg-[#e0eadf]";
 const amountFields=[["subtotal","Printed subtotal"],["discount","Discount"],["tax","Tax"],["service","Service charge / Gratuity"],["tip","Tips"],["total","Printed total"],["paid","Amount paid"]] as const;
+// Keep engine names internal; the main action is simply scanning a receipt.
+function scanErrorText(error:unknown){
+ if(error instanceof DOMException&&error.name==="TimeoutError")return "Scan timed out. Try again or scan locally.";
+ if(!(error instanceof Error))return "Scan failed. Try another photo.";
+ return error.message.replace(/\bSmart Scan\b/gi,"Scanning").replace(/\bLocal Scan\b/gi,"local scanning");
+}
 export default function ReceiptIntake({onStart,onResume,saved,rooms,onRoom}:{onStart:(items:ReceiptItem[],mode:"local"|"shared",billName:string)=>void;onResume:()=>void;saved:boolean;rooms:string[];onRoom:(id:string)=>void}){
  const [stage,setStage]=useState<"home"|"photo"|"review">("home");
  const [file,setFile]=useState<File|null>(null),[receiptFile,setReceiptFile]=useState<File|null>(null),[preview,setPreview]=useState("");
@@ -55,7 +61,7 @@ export default function ReceiptIntake({onStart,onResume,saved,rooms,onRoom}:{onS
     }
     setConfidence(result.confidence);setScanSource(mode);setReceiptFile(file);receiptSettings.current={rotation,crop};setPaymentMessage("");setPaymentPreview(false);setShowPaymentOptions(false);
     setDraft(result.draft);setIgnoreTip(false);setShowFees(false);setConfirmed(false);setStage("review");
-  }catch(e){if(!ctrl.signal.aborted)setError(e instanceof DOMException&&e.name==="TimeoutError"?"Smart Scan timed out. Try again or scan locally.":e instanceof Error?e.message:"Scan failed. Try another photo.");}finally{if(controller.current===ctrl){setWorking(false);controller.current=null;}}
+  }catch(e){if(!ctrl.signal.aborted)setError(scanErrorText(e));}finally{if(controller.current===ctrl){setWorking(false);controller.current=null;}}
  }
  function setCurrency(currency:Currency){
    edit({currency});setConfirmed(false);

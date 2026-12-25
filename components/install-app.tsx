@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, Share } from "lucide-react";
+import { ChevronDown, Share, Smartphone } from "lucide-react";
 
 type InstallEvent = Event & { prompt:()=>Promise<void>;userChoice:Promise<{outcome:"accepted"|"dismissed"}> };
 
@@ -26,9 +26,9 @@ export default function InstallApp() {
   catch{setHelp(true);}finally{setPrompt(null);}
  }
  return <div className="mt-4 text-center">
-  <button onClick={install} className="mx-auto flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-[#527565]"><Download className="size-4"/>Install Snaplit</button>
+  <button type="button" onClick={install} aria-expanded={prompt?undefined:help} className="mx-auto flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold text-[#527565]"><Smartphone aria-hidden className="size-4"/>{prompt?"Add to Home Screen":"How to add to Home Screen"}{!prompt&&<ChevronDown aria-hidden className={`size-3.5 transition-transform ${help?"rotate-180":""}`}/>}</button>
   {help&&<div role="status" className="mt-2 rounded-2xl border border-[#dce5db] bg-white p-4 text-sm text-[#526b5c] text-left">
-   {ios?<p><Share className="mr-1 inline size-4"/>In Safari, tap Share, then <strong>Add to Home Screen</strong>.</p>:<p>Open this site in Chrome or Edge, then choose <strong>Install app</strong> or <strong>Add to Home screen</strong> from the browser menu.</p>}
+   {ios?<p><Share className="mr-1 inline size-4"/>In Safari, tap Share → <strong>Add to Home Screen</strong> → Add.</p>:<p>In Chrome or Edge, open the browser menu and choose <strong>Add to Home screen</strong> or <strong>Install app</strong>, if available.</p>}
   </div>}
  </div>;
 }
