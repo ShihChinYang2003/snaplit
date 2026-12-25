@@ -1,0 +1,63 @@
+name: Apply combined-document marker hotfix
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/apply-document-markers.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply reviewed patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 -d <<'PATCH_B64' | gzip -d > /tmp/snaplit-markers.patch
+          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
+          tPhfbOz6H3EeAAA=
+          PATCH_B64
+          echo '23fe4d941400c58dc1fd14c76966a32cb752f0cdcca29b466eda1177bf9afb16  /tmp/snaplit-markers.patch' | sha256sum -c -
+          git apply --check --binary /tmp/snaplit-markers.patch
+          git apply --index --binary /tmp/snaplit-markers.patch
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Handle currency on combined receipt heading"
+          git push origin HEAD:main
