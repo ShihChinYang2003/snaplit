@@ -176,3 +176,11 @@ assert.equal(parseReceipt(badBill+'\n[PAYMENT SLIP]\nAmount 108.00\nTotal 128.00
 const twnDual=parseReceipt('[ITEMIZED RECEIPT]\nTWD\n紅茶 50\n牛肉麵 120\n總計 170\n[PAYMENT SLIP]\nTWD\n實付 170');
 assert.equal(twnDual.paid,'170');assert.equal(buildReceipt(twnDual).total,170);
 console.log('PASS: combined receipt/payment photo, explicit and inferred tips, repeated tax/gratuity, optional tax, ambiguous or unrelated slips, partial payments, and payment-only review');
+
+// Actual Gemma response: the document marker and currency may be on one line.
+const inlineMarkers=extractTranscript({response:'[ITEMIZED RECEIPT] USD\nPasta 70.00\nSalad 30.00\nSubtotal 100.00\nTax 8.00\nTOTAL 108.00\n\n[PAYMENT SLIP] USD\nAmount 108.00\nTip 20.00\nTOTAL 128.00'});
+const inlineDraft=parseReceipt(inlineMarkers);
+assert.equal(inlineDraft.items.length,2);assert.equal(inlineDraft.tax,'8.00');assert.equal(inlineDraft.paid,'128.00');assert.equal(inlineDraft.tip,'20.00');assert.equal(inlineDraft.total,'128.00');assert.equal(buildReceipt(inlineDraft).total,12800);assert.deepEqual(buildReceipt(inlineDraft).warnings,[]);
+const inlineForeign=parseReceipt(inlineMarkers.replace('[PAYMENT SLIP] USD','[PAYMENT SLIP] EUR'));
+assert.equal(inlineForeign.paid,'');assert.equal(inlineForeign.tip,'');
+console.log('PASS: real cloud response with currency on document marker lines');

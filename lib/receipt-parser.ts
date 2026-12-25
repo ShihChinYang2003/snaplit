@@ -239,10 +239,11 @@ export function splitReceiptDocuments(raw:string):ReceiptDocument[]{
  const flush=()=>{const text=rows.join("\n").trim();if(text&&(!/^[A-Z]{3}$/.test(text)||!currencies.includes(text as Currency)))docs.push({kind,text});rows=[];};
  for(const row of raw.split(/\r?\n/)){
   const line=clean(row);
-  const marker=line.match(/^\[\s*(ITEMIZED RECEIPT|PAYMENT SLIP)\s*\]$/i);
+  const marker=line.match(/^(?:#{1,6}\s*)?(?:\*\*)?\[\s*(ITEMIZED RECEIPT|PAYMENT SLIP)\s*\](?:\*\*)?\s*(?:[:\-]\s*)?([A-Z]{3})?$/i);
   const paymentHeading=/^(?:CARD |CREDIT CARD )?PAYMENT SLIP$/i.test(line);
   if(marker||(paymentHeading&&kind!=="payment")){
-   flush();kind=(marker?.[1]?.toUpperCase()==="ITEMIZED RECEIPT")?"receipt":"payment";continue;
+   flush();kind=(marker?.[1]?.toUpperCase()==="ITEMIZED RECEIPT")?"receipt":"payment";
+   const inlineCurrency=marker?.[2]?.toUpperCase();if(inlineCurrency&&currencies.includes(inlineCurrency as Currency))rows.push(inlineCurrency);continue;
   }
   rows.push(row);
  }
