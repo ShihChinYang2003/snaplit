@@ -90,3 +90,30 @@ In the Cloudflare dashboard, create/connect a Worker named `snaplit` to the priv
 - Smart Scan limits JPEG inputs to 2 MiB, rejects cross-site browser calls, and applies IP-based request throttling. These mitigations do not guarantee service availability.
 - A new Cloudflare account/database and origin do **not** inherit earlier shared rooms or browser local storage. Keep the old deployment available until existing room links are no longer needed.
 - Bundled third-party OCR licenses are in `public/ocr`; vendored CSS attribution is in `vendor`.
+
+## Maintenance
+
+### After each code change
+
+- Work in a separate branch when possible. Run `pnpm test`, `pnpm typecheck`, and `pnpm build` before merging into `main`.
+- Test both Smart Scan and Local Scan, receipt/payment-slip reconciliation, taxes, tips, discounts, item editing, shared bills across two devices, and text/native sharing. Use synthetic or anonymized receipts for regression tests.
+- Check GitHub Actions and Cloudflare Workers Builds after updating `main` to confirm that deployment succeeds. If automatic deployment is not configured, follow the manual deployment steps above.
+- Open the deployed Snaplit URL on a mobile browser and verify the updated functionality.
+
+### Weekly checks
+
+- Review Cloudflare Workers AI usage, Worker requests/errors, and D1 reads, writes, and storage in the Cloudflare dashboard. Keep the service within the free-plan limits and investigate unusual spikes.
+- Check for repeated failed scans, rate-limit responses, synchronization failures, or unexpected database growth.
+- Verify that Local Scan and manual entry still work when Smart Scan is unavailable.
+
+### Security and dependency updates
+
+- Regularly run `pnpm audit --prod`, review GitHub Dependabot/security advisories, and update compatible dependencies. Re-run all tests before deploying.
+- Keep Cloudflare and GitHub credentials in authorized secret storage; never commit API tokens or production database exports. Use unique passwords and enable multi-factor authentication.
+- Review input validation, authorization, abuse prevention, and shared-bill data retention as functionality evolves. Do not publish live room links or sensitive receipt data.
+
+### Database and recovery
+
+- Before changing the D1 schema, back up the production database and test migrations locally. Preserve existing shared bills unless an explicit retention policy is introduced.
+- If a deployment fails, inspect the build and Worker logs, correct the issue, and redeploy. If necessary, roll back to a known-good Worker version after checking database-schema compatibility.
+- Keep a record of important changes in Git commit history; document fixes and new limitations in this README.
