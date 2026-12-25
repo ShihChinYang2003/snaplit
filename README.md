@@ -1,13 +1,52 @@
 # Snaplit — Snap it. Split it.
 
-A privacy-conscious web app for scanning and splitting receipts. It defaults to Cloudflare Smart Scan with optional local OCR, calculates money in integer minor units, and supports both single-device and multi-phone shared bills. Install the PWA from your mobile browser. No ChatGPT account, AI API key, or paid inference server is required.
+A free, mobile-first receipt-scanning and bill-splitting web app. Take a photo, select what you ordered, and share the bill.
+
+**[Try Snaplit](https://snaplit.shihchinyang2003.workers.dev/)** — No account, app download, or personal AI API key required.
+
+## Motivation
+
+- **Simplify everyday shared expenses.** Splitting bills after grocery shopping, dining out, or other group purchases can be time-consuming, especially when taxes, tips, service charges, and discounts must be accounted for.
+- **Share the responsibility.** It is difficult for one person to remember everyone's orders. A plug-and-play, cross-device experience lets each participant select their own items and keeps the shared bill synchronized.
+- **Make bill splitting fast and accessible.** Use efficient image-to-text recognition and deterministic, rule-based processing for the rest of the workflow. A simple, mobile-friendly interface lets anyone join through a link, without installing an app or creating an account.
+- **Keep the service affordable.** Minimize dependence on cloud AI by using it only for receipt transcription, with on-device OCR and manual entry as alternatives.
+
+## Features
+
+- **Snap a photo:** Capture or upload a receipt to extract its items and prices automatically. Review or edit the detected details before splitting.
+- **Scan multiple receipt documents together:** Capture an itemized receipt and its corresponding payment slip in one photo, or add the payment slip separately. Reconcile the billed and paid totals to account for tips without double-counting fees.
+- **Share across devices:** Create a shared bill and invite friends using a link. Everyone can select their own items on their phone, and changes synchronize across devices.
+- **Flexible splitting:** Divide items equally among selected participants, allocate applicable taxes and discounts, and split service charges, gratuity, and tips equally across participants. Tax is optional, not assumed to be present on every receipt.
+- **Review and recalculate:** Edit the receipt details, participant selections, and bill name; recalculate as needed.
+- **Individual breakdowns:** Expand each participant's result to view their item shares and allocated fees.
+- **Copy and share results:** Copy a concise text summary or share it through the phone's native sharing sheet. Send individual payment reminders containing the bill name and the amount owed; no messages are sent automatically.
+- **Two scanning modes:** Cloudflare Smart Scan for VLM-based transcription, or Local Scan for on-device OCR. Manual entry is also available.
+- **Installable web app:** Open Snaplit directly in a mobile or desktop browser, or add it to the home screen as a Progressive Web App (PWA), without an app-store download.
 
 ## Architecture
 
-- React / TypeScript / Vinext on Cloudflare Workers
-- Tesseract.js 7 + WebAssembly with English OCR assets bundled in `public/ocr`; Local Scan does not submit photos to a server. Smart Scan, the primary scan option, sends a resized receipt image to Cloudflare Workers AI (Gemma 4 26B A4B) for transcription only. The photo and transcription are not stored by the app server. The free-plan inference quota is shared across users; if it runs out, Local Scan and manual entry remain available.
-- Deterministic parsing and calculation, editable review, tax and discount allocation, equal participant shares for gratuity and tips. Smart Scan can transcribe an itemized receipt and its payment slip in the same photo as separate documents. Payment-slip amounts are reconciled against the itemized total; repeated taxes and fees are not summed, and an unexplained paid difference requires confirmation before becoming a tip. Add payment slip also supports a separate photo. Multiple distinct bills or conflicting/partial payments must be reviewed manually.
-- Same-origin shared-split API and Cloudflare D1. No external identity service. Shared rooms store reviewed line items and participant names/choices; room links are intended for trusted participants. Name-only recovery is convenient but does not authenticate identity, so anyone with the link and a participant name can access that participant's selections. Do not share room links publicly.
+- **Frontend:** React, TypeScript, and Vinext on Cloudflare Workers.
+- **Image-to-text:** Smart Scan sends a resized, cropped/rotated JPEG to Cloudflare Workers AI (Gemma 4 26B A4B) for transcription only. Local Scan uses Tesseract.js 7 and WebAssembly with English OCR assets bundled in `public/ocr`.
+- **Receipt parsing and calculation:** Deterministic rules identify item prices, taxes, discounts, fees, tips, and totals. Monetary calculations use integer minor units to avoid floating-point rounding errors. The parser reconciles itemized and paid totals; an unexplained difference requires confirmation before being treated as a tip.
+- **Shared bills:** A same-origin API and Cloudflare D1 synchronize reviewed line items, participant names, selections, and bill names. No external identity service is required.
+- **Data handling:** Local Scan does not upload receipt photos. Smart Scan sends images to Cloudflare AI after the user selects it; the app server does not persist the original image or raw transcription. Reviewed bill details are stored in D1 only when a shared bill is created.
+
+## Limitations
+
+- **OCR accuracy:** Blurry images, handwriting, unusual receipt layouts, and ambiguous totals can require manual correction. Local OCR currently bundles English recognition; multilingual Smart Scan results still need review.
+- **Multiple documents:** An itemized receipt and its corresponding payment slip can be reconciled, but multiple unrelated bills, conflicting totals, and partial payments require manual review.
+- **Connectivity and usage limits:** Smart Scan and shared bills require internet access. Cloudflare's free-tier AI, request, and storage quotas are shared across users; availability is not guaranteed. Local Scan and manual entry are alternatives when cloud inference is unavailable.
+- **Shared-bill security:** Account-free, name-based recovery is designed for trusted groups rather than strong identity authentication. Keep room links private and verify final amounts before sharing. Stronger participant recovery and abuse protection remain priorities.
+- **Platform:** Snaplit is a web app, not a native App Store or Google Play release. Native sharing depends on browser support; copying or selectable text is available as a fallback.
+
+## Future Work
+
+- **Improve receipt recognition:** Evaluate more lightweight VLMs and OCR models; improve accuracy across languages, countries, receipt formats, and low-quality images while measuring latency and resource usage.
+- **Strengthen receipt reconciliation:** Expand support for complex discounts, tax-inclusive prices, multiple independent receipts, and partial payments. Add more receipt-based regression tests.
+- **Make collaboration more secure:** Introduce authenticated participant recovery and stronger host authorization without requiring user accounts.
+- **Harden the backend:** Improve request and image validation, rate limiting, bot protection, global inference-budget controls, security headers, and dependency monitoring.
+- **Improve scalability and reliability:** Reduce unnecessary synchronization requests, improve quota handling, and provide graceful fallback when cloud services are unavailable.
+- **Improve usability and accessibility:** Refine the mobile and PWA experience while keeping the interface minimal, free to use, and easy to access through a link.
 
 ## Local development
 
@@ -27,9 +66,9 @@ Open the localhost URL reported by Wrangler. A local D1 database is used; no Clo
 
 ## Deploy to your Cloudflare account
 
-1. Create a free Cloudflare account, and enable your `workers.dev` subdomain.
+1. Create a free Cloudflare account and enable your `workers.dev` subdomain.
 2. Create a D1 database called `snaplit-db` (Workers & Pages > D1 or `pnpm exec wrangler d1 create snaplit-db`).
-3. Authenticate locally with `pnpm exec wrangler login`; do **not** commit API tokens. In a CI environment supply authorized Cloudflare credentials through secrets.
+3. Authenticate locally with `pnpm exec wrangler login`; do **not** commit API tokens. In a CI environment, supply authorized Cloudflare credentials through secrets.
 4. Set `SNAPLIT_D1_ID` to the database UUID shown by Cloudflare. It is an identifier, not an API token.
 
 ```sh
@@ -38,18 +77,16 @@ pnpm build
 pnpm deploy
 ```
 
-The deploy script checks the database binding, applies tracked schema migrations to the selected D1 database, then uploads the built Worker and its static OCR assets. It prints the deployed HTTPS URL, typically `https://snaplit.<your-subdomain>.workers.dev`. Share that URL, not the GitHub source page.
+The deploy script checks the database binding, applies tracked schema migrations to the selected D1 database, and uploads the built Worker and its static OCR assets. It prints the deployed HTTPS URL, typically `https://snaplit.<your-subdomain>.workers.dev`. Share that URL, not the GitHub source page.
 
-## Automatic deployment from GitHub
+### Automatic deployment from GitHub
 
-In the Cloudflare dashboard create/connect a Worker named `snaplit` to the private or public GitHub repository. Select the `main` branch in Workers Builds, repository root, build command `pnpm build`, deploy command `pnpm deploy`. Set the build variable `SNAPLIT_D1_ID` and Node.js version 24; the build token must have Workers deploy and D1 migration permissions. Use the production deploy command only for the intended production branch; do not apply production migrations from preview branches.
+In the Cloudflare dashboard, create/connect a Worker named `snaplit` to the private or public GitHub repository. Select the `main` branch in Workers Builds, repository root, build command `pnpm build`, and deploy command `pnpm deploy`. Set the build variable `SNAPLIT_D1_ID` and Node.js version 24; the build token must have Workers deploy and D1 migration permissions. Use the production deploy command only for the intended production branch; do not apply production migrations from preview branches.
 
-Users access the Cloudflare HTTPS URL on Safari, Chrome, and other browsers, or add Snaplit to the home screen as an installable web app. Final results can be copied or opened in the phone’s native sharing sheet, with an optional bill name and only the participant amounts. The bill name is saved on device or in the shared room; the host can rename it without changing selections. Expand each final participant row to view individual item shares and allocated tax, service charge, and tip. Each participant’s payment reminder includes the bill name (or “bill”) and their calculated amount, never the participant’s name, a room link or other participants’ data. No message is sent automatically. When native sharing is unavailable, Snaplit copies the message or offers selectable text. The source repository can stay private. The PWA is not a native App Store or Play Store release; it needs connectivity for shared rooms and Smart Scan.
+### Operational notes
 
-## Data and limitations
-
-- Local Scan runs on-device. Smart Scan sends the cropped/rotated JPEG to Cloudflare AI with explicit user selection. All monetary calculations remain deterministic. Only reviewed item details and choices are stored in D1 when **Share together** is chosen.
-- Review OCR results before splitting; handwriting, low-quality photos, and non-English text may need manual correction. Local OCR currently bundles English recognition; Smart Scan can transcribe multilingual text but requires review.
-- A new Cloudflare account/database and origin do **not** inherit prior shared rooms or browser local storage. Do not delete the old site until its existing room links are no longer needed.
-- This project is standalone; no OpenAI deployment service or ChatGPT login is required. Keep the Cloudflare account on Workers Free to avoid model overage charges. Cloudflare request/storage limits and the 10,000 Neurons/day Workers AI free allocation apply; monitor usage. The fixed OCR endpoint limits JPEG inputs to 2 MiB, rejects cross-site browser calls, and rate-limits by Cloudflare client IP to four requests per minute per Cloudflare location. This is an abuse mitigation, not a guarantee of model availability.
+- This project is standalone; no ChatGPT account or OpenAI deployment service is required.
+- Keep the Cloudflare account on Workers Free to avoid model overage charges. Monitor the shared Workers AI allocation (10,000 neurons/day on the free plan at the time of deployment), request limits, and storage usage.
+- Smart Scan limits JPEG inputs to 2 MiB, rejects cross-site browser calls, and applies IP-based request throttling. These mitigations do not guarantee service availability.
+- A new Cloudflare account/database and origin do **not** inherit earlier shared rooms or browser local storage. Keep the old deployment available until existing room links are no longer needed.
 - Bundled third-party OCR licenses are in `public/ocr`; vendored CSS attribution is in `vendor`.
