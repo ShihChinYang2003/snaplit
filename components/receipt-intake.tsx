@@ -11,7 +11,7 @@ import InstallApp from "./install-app";
 import {cleanBillName} from "@/lib/split-export";
 const input="w-full rounded-xl border border-[#d8e0d6] bg-white px-3 py-2.5 text-base outline-none focus:border-[#527565] focus:ring-2 focus:ring-[#628575]/20";
 const panel="rounded-[26px] border border-[#dce5db] bg-white p-5 sm:p-7";
-const reviewAction="h-auto min-h-11 min-w-0 w-full whitespace-normal rounded-xl border-[#cbd8cc] bg-[#f7f9f5] px-2.5 py-2 text-[#527565] shadow-none hover:bg-[#e0eadf]";
+const reviewAction="h-auto min-h-11 min-w-0 w-full whitespace-nowrap gap-1.5 rounded-xl border-[#cbd8cc] bg-[#f7f9f5] px-2 py-2 text-xs sm:text-sm text-[#527565] shadow-none hover:bg-[#e0eadf]";
 const amountFields=[["subtotal","Printed subtotal"],["discount","Discount"],["tax","Tax"],["service","Service charge / Gratuity"],["tip","Tips"],["total","Printed total"],["paid","Amount paid"]] as const;
 export default function ReceiptIntake({onStart,onResume,saved,rooms,onRoom}:{onStart:(items:ReceiptItem[],mode:"local"|"shared",billName:string)=>void;onResume:()=>void;saved:boolean;rooms:string[];onRoom:(id:string)=>void}){
  const [stage,setStage]=useState<"home"|"photo"|"review">("home");
@@ -24,7 +24,7 @@ export default function ReceiptIntake({onStart,onResume,saved,rooms,onRoom}:{onS
  const [billName,setBillName]=useState("");
  const [confidence,setConfidence]=useState<number|null>(null);
  const [scanSource,setScanSource]=useState<"smart"|"local"|null>(null);
- const [working,setWorking]=useState(false),[status,setStatus]=useState(""),[progress,setProgress]=useState(0),[error,setError]=useState("");
+ const [working,setWorking]=useState(false),[activeScan,setActiveScan]=useState<"smart"|"local">("smart"),[status,setStatus]=useState(""),[progress,setProgress]=useState(0),[error,setError]=useState("");
  const [ignoreTip,setIgnoreTip]=useState(false);
  const [showFees,setShowFees]=useState(false),[confirmed,setConfirmed]=useState(false);
  const [activeAmount,setActiveAmount]=useState<(typeof amountFields)[number][0]|null>(null);
@@ -37,8 +37,8 @@ export default function ReceiptIntake({onStart,onResume,saved,rooms,onRoom}:{onS
  function pick(kind:"receipt"|"payment",source:"camera"|"gallery"){setShowPaymentOptions(false);pendingKind.current=kind;(source==="camera"?camera:gallery).current?.click();}
  function backToReview(){chosenFile.current=receiptFile;setRotation(receiptSettings.current.rotation);setCrop(receiptSettings.current.crop);setFile(receiptFile);setScanKind("receipt");pendingKind.current="receipt";setStage("review");setError("");}
  function manual(){setBillName("");setFile(null);setReceiptFile(null);setPaymentMessage("");setPaymentPreview(false);setShowPaymentOptions(false);setScanKind("receipt");setConfidence(null);setScanSource(null);setDraft({...blankDraft(),items:[{id:crypto.randomUUID(),name:"",amount:"",taxable:true,detail:""}]});setStage("review");setShowFees(false);setIgnoreTip(false);setConfirmed(false);setError("");}
- async function run(mode:"smart"|"local"){if(!file||working)return;const ctrl=new AbortController();controller.current=ctrl;setError("");setWorking(true);
-  try{const report=(s:string,p:number)=>{if(!ctrl.signal.aborted){setStatus(s);setProgress(p);}};
+ async function run(mode:"smart"|"local"){if(!file||working)return;const ctrl=new AbortController();controller.current=ctrl;setError("");setActiveScan(mode);setStatus("Preparing photo");setProgress(0);setWorking(true);
+  try{const report=(s:string,p:number)=>{if(!ctrl.signal.aborted){setStatus(s==="Reading with Smart Scan"?"Reading receipt…":s);setProgress(previous=>Math.max(previous,p));}};
     const result=mode==="smart"?await scanSmart(file,report,rotation,crop,ctrl.signal):await scanReceipt(file,report,rotation,crop,ctrl.signal,scanKind==="payment");
     if(ctrl.signal.aborted)return;
     if(scanKind==="payment"){
@@ -55,7 +55,7 @@ export default function ReceiptIntake({onStart,onResume,saved,rooms,onRoom}:{onS
     }
     setConfidence(result.confidence);setScanSource(mode);setReceiptFile(file);receiptSettings.current={rotation,crop};setPaymentMessage("");setPaymentPreview(false);setShowPaymentOptions(false);
     setDraft(result.draft);setIgnoreTip(false);setShowFees(false);setConfirmed(false);setStage("review");
-  }catch(e){if(!ctrl.signal.aborted)setError(e instanceof Error?e.message:"Scan failed. Try another photo.");}finally{if(controller.current===ctrl){setWorking(false);controller.current=null;}}
+  }catch(e){if(!ctrl.signal.aborted)setError(e instanceof DOMException&&e.name==="TimeoutError"?"Smart Scan timed out. Try again or scan locally.":e instanceof Error?e.message:"Scan failed. Try another photo.");}finally{if(controller.current===ctrl){setWorking(false);controller.current=null;}}
  }
  function setCurrency(currency:Currency){
    edit({currency});setConfirmed(false);
@@ -84,7 +84,7 @@ export default function ReceiptIntake({onStart,onResume,saved,rooms,onRoom}:{onS
    </div>
    <div className="mt-4 flex gap-3"><Button variant="outline" disabled={working} className="rounded-xl" onClick={()=>setRotation(r=>(r+90)%360)}><RotateCw/>Rotate</Button><Button variant="outline" disabled={working} className="rounded-xl" onClick={()=>pick(scanKind,"gallery")}>Change photo</Button></div>
    <label className="mt-4 block text-sm font-semibold">Trim sides <input aria-label="Trim sides" type="range" min="0" max="35" value={crop} disabled={working} onChange={e=>setCrop(Number(e.target.value))} className="mt-1 block w-full accent-[#527565]"/></label>
-   {working?<div className="mt-5" role="status"><div className="flex justify-between text-sm"><span>{status}</span><span>{Math.round(progress*100)}%</span></div><progress className="mt-2 h-2 w-full accent-[#527565]" value={progress} max={1}/><Button variant="outline" className="mt-3 w-full" onClick={()=>{controller.current?.abort();controller.current=null;setWorking(false);}}>Cancel scan</Button></div>:<div className="mt-5 space-y-2"><Button className="h-13 w-full rounded-xl text-base" onClick={()=>void run("smart")}><Sparkles/>{scanKind==="payment"?"Scan payment slip":"Scan receipt"}</Button><p className="text-center text-xs text-[#526b5c]">Sends this photo to Cloudflare AI for text recognition.</p><div className="flex justify-center"><button type="button" className="inline-flex min-h-10 items-center gap-1.5 px-3 text-xs text-[#527565] underline underline-offset-4" onClick={()=>void run("local")}><ShieldCheck className="size-3.5"/>Scan locally instead</button></div></div>}
+   {working?<div className="mt-5" role="status"><div className="flex justify-between text-sm"><span>{status}</span>{activeScan==="local"&&<span>{Math.round(progress*100)}%</span>}</div><progress aria-label="Receipt scan progress" className="mt-2 h-2 w-full accent-[#527565]" value={activeScan==="local"?progress:undefined} max={1}/><Button variant="outline" className="mt-3 w-full" onClick={()=>{controller.current?.abort();controller.current=null;setWorking(false);}}>Cancel scan</Button></div>:<div className="mt-5 space-y-2"><Button className="h-13 w-full rounded-xl text-base" onClick={()=>void run("smart")}><Sparkles/>{scanKind==="payment"?"Scan payment slip":"Scan receipt"}</Button><p className="text-center text-xs text-[#526b5c]">Sends this photo to Cloudflare AI for text recognition.</p><div className="flex justify-center"><button type="button" className="inline-flex min-h-10 items-center gap-1.5 px-3 text-xs text-[#527565] underline underline-offset-4" onClick={()=>void run("local")}><ShieldCheck className="size-3.5"/>Scan locally instead</button></div></div>}
    {error&&<div className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900" role="alert">{error}<button className="mt-2 block font-semibold underline" onClick={scanKind==="payment"?()=>{setPaymentPreview(true);backToReview();}:manual}>Enter manually</button></div>}
 
   </section>}
@@ -113,7 +113,7 @@ export default function ReceiptIntake({onStart,onResume,saved,rooms,onRoom}:{onS
    </div>
    <div className="grid grid-cols-2 gap-2">
     <Button variant="outline" className={reviewAction} aria-label="Add payment slip" aria-expanded={showPaymentOptions} aria-controls="payment-slip-options" onClick={()=>setShowPaymentOptions(v=>!v)}>{showPaymentOptions?<Minus className="size-4"/>:<Plus className="size-4"/>}Payment slip</Button>
-    <Button variant="outline" className={reviewAction} aria-label={showFees?"Hide empty amount fields":"Add fees, discount or paid amount"} aria-expanded={showFees} aria-controls="receipt-amounts" onClick={()=>setShowFees(v=>!v)}>{showFees?<Minus className="size-4"/>:<Plus className="size-4"/>}{showFees?"Hide empty fields":"Fees & amounts"}</Button>
+    <Button variant="outline" className={reviewAction} aria-label={showFees?"Hide empty amount fields":"Add fees, discount or paid amount"} aria-expanded={showFees} aria-controls="receipt-amounts" onClick={()=>setShowFees(v=>!v)}>{showFees?<Minus className="size-4"/>:<Plus className="size-4"/>}{showFees?"Hide empty":"Amounts"}</Button>
    </div>
    {showPaymentOptions&&<div id="payment-slip-options" className="grid grid-cols-2 gap-2"><Button variant="outline" className={reviewAction} onClick={()=>pick("payment","camera")}><Camera className="size-4"/>Take a photo</Button><Button variant="outline" className={reviewAction} onClick={()=>pick("payment","gallery")}><ImagePlus className="size-4"/>Upload photo</Button></div>}
    {paymentPreview&&paymentMessage&&<p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{paymentMessage}</p>}
